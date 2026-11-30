@@ -3,7 +3,7 @@
 ## Overview
 This document defines the Rust microservice chassis, code structure, configuration, error handling, database, MCP transport, and observability standards for **Dependency Graph MCP**, modeled directly on [`PolecatWorks/Graphrag`](https://github.com/PolecatWorks/Graphrag).
 
-Unlike Graphrag, this service does not embed an internal LLM inference client (`rig-core`) or require `pgvector` embeddings; instead, it persists a relational property-graph network in PostgreSQL and exposes deterministic graph population and common-mode failure analysis tools over HTTP JSON-RPC 2.0 MCP so external chat interfaces and AI agents can drive the workflow.
+Unlike Graphrag, this service does not embed an internal LLM inference client (`rig-core`), does not require `pgvector` embeddings, and does not include Keycloak/JWKS user authentication (as it is intended to run locally, relying only on startup-configured environment variables or file-based secrets such as PostgreSQL credentials). Instead, it persists a relational property-graph network in PostgreSQL and exposes deterministic graph population and common-mode failure analysis tools over HTTP JSON-RPC 2.0 MCP so external chat interfaces and AI agents can drive the workflow.
 
 ---
 
