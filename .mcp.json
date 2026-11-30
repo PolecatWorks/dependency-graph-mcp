@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dependency-graph-mcp": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/api/dependency-graph/v1/mcp"
+    }
+  }
+}

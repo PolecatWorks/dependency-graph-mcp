@@ -158,6 +158,13 @@ curl -X POST http://localhost:8080/api/dependency-graph/v1/mcp \
   }'
 ```
 
+#### Connecting Local Agents (Gemini CLI & MCP Clients)
+
+This repository includes preconfigured project-level MCP client configs pointing to the local server (`http://127.0.0.1:8080/api/dependency-graph/v1/mcp`):
+
+- **Gemini CLI**: [`.gemini/settings.json`](./.gemini/settings.json) (uses `httpUrl` for Streamable HTTP). Start the server with `make dev` or `make watch`, then run `gemini` in the repo root (verify with `gemini mcp list` or `/mcp`).
+- **Other MCP Clients (Claude Code, Cursor, etc.)**: [`.mcp.json`](./.mcp.json) (uses `type: "http"` and `url`).
+
 ### Health Monitoring Sidecar (HaMS) API (`:8079`)
 
 The embedded HaMS sidecar listens on `127.0.0.1:8079` by default (`hams.address` in `config.yaml`) and exposes probes and metrics independently of the primary API:
