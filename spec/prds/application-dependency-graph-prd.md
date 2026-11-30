@@ -46,7 +46,7 @@ sequenceDiagram
 
 ### Key Capabilities
 - **Application & Version Registration**: Capture an application name, its version identifier, and optional metadata (e.g., owning team, criticality tier, lifecycle status). Multiple versions of the same application can coexist in the graph so teams can compare active, staging, and legacy releases.
-- **Versioned Dependency Capture**: Record dependencies for a specific application version, specifying each dependency's name, dependency kind (e.g., library, runtime, internal service, external API, data store), version or version constraint, and relationship nature (e.g., runtime, build-time, optional).
+- **Versioned, Ecosystem-Qualified Dependency Capture**: Record dependencies for a specific application version, specifying each dependency's name, `ecosystem` qualifier (focusing first on Rust `crates.io` — using `dependency-graph-mcp` itself as the initial reference example — while keeping the model extensible to `npm`, `pypi`, `go`, `internal-service`, etc.), dependency kind, version or version constraint, and relationship nature (e.g., runtime, build-time, dev, optional).
 - **Transitive Graph Construction**: When a dependency is itself an application or component with its own recorded dependencies, automatically connect the graph to support multi-hop transitive dependency traversal.
 - **Common Dependency Discovery**: Query across a selected suite of applications (or the entire portfolio) to find dependencies shared by two or more applications, highlighting both exact version matches and version fragmentation across applications.
 - **Graph Curation & Lifecycle Management**: Browse, inspect, update, and remove applications, versions, and dependency links as software evolves or is decommissioned.
@@ -76,7 +76,7 @@ sequenceDiagram
 
 | Metric / Benchmark | Target | How Measured |
 | :--- | :--- | :--- |
-| **Common Dependency Recall** | 100% accuracy on multi-app reference suites (direct and transitive) | Automated integration test suite |
+| **Common Dependency Recall** | 100% accuracy on multi-app reference suites (starting with Rust crates and `dependency-graph-mcp` as the dogfooding example) | Automated integration test suite |
 | **Idempotent Re-Ingestion** | 0 duplicate nodes or edges after repeated registration of the same app version | Automated integration test suite |
 | **Cycle Resilience** | 100% bounded termination on cyclic service graphs | Unit & integration test suite |
 | **Traversal Latency** | p95 < 300 ms for graphs up to 10,000 nodes / 50,000 edges | Performance / integration telemetry |
@@ -85,7 +85,7 @@ sequenceDiagram
 
 ## 6. Explicit Non-Goals / Out of Scope
 
-- Automated parsing of every language-specific package manager lockfile format inside the initial release (chat/MCP clients or external adapters may parse lockfiles and pass structured dependency lists).
+- Automated parsing of every language-specific package manager lockfile format inside the initial release (focus first on Rust crates via structured MCP inputs; chat/MCP clients or external adapters may parse lockfiles and pass structured dependency lists).
 - Automated CVE database synchronization or vulnerability scoring feeds (may be layered on later once the dependency graph is established).
 - Source-code static analysis or build-pipeline instrumentation.
 
@@ -93,10 +93,10 @@ sequenceDiagram
 
 ## 7. Risks, Trade-offs & Open Questions
 
-- **Risks & Mitigations**: Naming inconsistencies (e.g., `postgres` vs `postgresql` vs `pg`) can hide common dependencies. Mitigation: normalize canonical identifiers and support aliases or explicit ecosystem/namespace qualifiers.
+- **Risks & Mitigations**: Naming inconsistencies (e.g., `postgres` vs `postgresql` vs `pg`) can hide common dependencies. Mitigation: normalize canonical identifiers and scope dependencies by `ecosystem` qualifier (`crates.io` first, extensible to other ecosystems).
 - **Key Trade-offs**: Requiring strict Semantic Versioning (`semver`) vs. allowing arbitrary version strings (e.g., git SHAs, date tags, container digests). Allowing flexible version strings while parsing `semver` when present avoids blocking real-world registries.
 - **Open Questions**:
-  - [ ] Should dependencies carry an optional `ecosystem` / `namespace` qualifier (e.g., `crates.io`, `npm`, `pypi`, `internal-service`) to prevent name collisions across ecosystems?
+  - [x] ~~Should dependencies carry an optional `ecosystem` / `namespace` qualifier (e.g., `crates.io`, `npm`, `pypi`, `internal-service`) to prevent name collisions across ecosystems?~~ **Resolved**: Yes — focus initially on Rust crates (`crates.io`) using `dependency-graph-mcp` as the reference example, while keeping `ecosystem` extensible for future ecosystems.
   - [ ] Should replacing an application version's dependency list support both additive upsert and full-snapshot replacement modes?
 
 ---
