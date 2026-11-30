@@ -19,6 +19,7 @@ It allows operators and AI chat interfaces to:
 - [Backend Code Structure](#backend-code-structure)
 - [API & MCP Interface](#api--mcp-interface)
   - [Primary Service & MCP HTTP API (`:8080`)](#primary-service--mcp-http-api-8080)
+  - [MCP Tools Catalog & Example Prompts](#mcp-tools-catalog--example-prompts)
   - [Health Monitoring Sidecar (HaMS) API (`:8079`)](#health-monitoring-sidecar-hams-api-8079)
 - [Quickstart & Local Setup](#quickstart--local-setup)
 - [Configuration](#configuration)
@@ -164,6 +165,45 @@ This repository includes preconfigured project-level MCP client configs pointing
 
 - **Gemini CLI**: [`.gemini/settings.json`](./.gemini/settings.json) (uses `httpUrl` for Streamable HTTP). Start the server with `make dev` or `make watch`, then run `gemini` in the repo root (verify with `gemini mcp list` or `/mcp`).
 - **Other MCP Clients (Claude Code, Cursor, etc.)**: [`.mcp.json`](./.mcp.json) (uses `type: "http"` and `url`).
+
+### MCP Tools Catalog & Example Prompts
+
+The MCP server exposes 15 structured tools (defined across [Spec 03](./spec/specs/03-axum-hams-and-mcp-foundation-spec.md), [Spec 04](./spec/specs/04-app-dependency-graph-mcp-tools-spec.md), and [Spec 05](./spec/specs/05-deployment-topology-and-risk-analysis-spec.md)). Below is each tool along with typical natural-language phrases you can type in Gemini CLI or any connected chat client to trigger it.
+
+#### 1. Connectivity Smoke Test
+
+| Tool | Purpose | Typical Chat Prompts / Phrases |
+| :--- | :--- | :--- |
+| `hello` | Verifies end-to-end MCP connectivity and returns `"Hello, <name>!"`. | • *"Say hello to Ben using the dependency graph MCP server."*<br>• *"Test that the dependency-graph MCP connection is working."* |
+
+#### 2. Application & Crate Dependencies (`crates.io` first, ecosystem-extensible)
+
+| Tool | Purpose | Typical Chat Prompts / Phrases |
+| :--- | :--- | :--- |
+| `app_register_dependencies` | Registers an application, version, and its versioned dependencies (default ecosystem `crates.io`; supports `replace_existing` or additive upsert). | • *"Register `dependency-graph-mcp` v0.1.0 with its crates from `Cargo.toml`: `clap` 4, `figment` 0.10, `serde` 1, `thiserror` 2, and `tracing` 0.1."*<br>• *"Add `graphrag` version 0.1.0 with dependencies `axum` 0.8.9, `sqlx` 0.9.0, and `tokio` 1.53.2."* |
+| `dependency_register_transitive` | Records dependencies of a crate/component itself to build multi-hop transitive dependency chains. | • *"Record that crate `axum` 0.8.9 depends on `tower` 0.5.3 and `tokio` 1.53.2."*<br>• *"Add transitive dependencies for `sqlx` 0.9.0."* |
+| `app_browse` | Lists registered applications and their versions with optional search/pagination. | • *"What applications and versions are currently in the dependency graph?"*<br>• *"List all apps matching `graph`."* |
+| `app_get_dependencies` | Traverses direct and transitive dependencies for a specific `(app_name, app_version)` with hop depth and paths. | • *"Show all direct and transitive crate dependencies of `dependency-graph-mcp` v0.1.0."*<br>• *"What does `graphrag` 0.1.0 depend on up to 3 hops deep?"* |
+| `dependencies_find_common` | Finds dependencies shared across two or more applications, highlighting exact matches and version fragmentation. | • *"Which Rust crates are shared between `dependency-graph-mcp` and `graphrag`?"*<br>• *"Find all common dependencies across our application suite and flag version mismatches."* |
+| `app_delete` | Removes a specific application version (or an entire application) and its outgoing dependency links. | • *"Remove `dependency-graph-mcp` v0.0.1-alpha from the graph."*<br>• *"Delete the test app `sample-svc` and its dependency links."* |
+
+#### 3. Deployment & Infrastructure Topology
+
+| Tool | Purpose | Typical Chat Prompts / Phrases |
+| :--- | :--- | :--- |
+| `deployment_register` | Registers a deployment instance for an `(app_name, app_version)` and optionally links it to infrastructure nodes in one call. | • *"Register deployment `depgraph-prod-eu` for `dependency-graph-mcp` v0.1.0 running on cluster `prod-k8s-eu`, exposed via `prod-alb`, protected by `cloudflare-waf`, and resolved by `route53-primary`."*<br>• *"Record that `graphrag` v0.1.0 is deployed in `eu-west-1a` behind `cloudflare-waf`."* |
+| `infra_upsert_node` | Idempotently creates or updates an infrastructure node (`pod`, `host`, `cluster`, `zone`, `region`, `cloud_provider`, `network`, `waf`, `filter`, `firewall`, `load_balancer`, `dns`, or `custom`). | • *"Add a WAF node `cloudflare-prod`, a firewall `egress-fw-1`, and an AWS region `eu-west-1`."*<br>• *"Upsert cluster `prod-k8s-eu` and availability zones `eu-west-1a` and `eu-west-1b`."* |
+| `topology_link` | Connects two topology nodes with a typed relation (`RUNS_ON`, `SCHEDULED_ON`, `MEMBER_OF`, `LOCATED_IN`, `PART_OF`, `PROVIDED_BY`, `EXPOSED_VIA`, `PROTECTED_BY`, `ROUTES_THROUGH`, `ATTACHED_TO`, `RESOLVED_BY`, `USES`) and optional `redundancy` (`single`, `active-active`, `active-passive`). | • *"Link `prod-k8s-eu` as `LOCATED_IN` `eu-west-1a`, `eu-west-1a` as `PART_OF` `eu-west-1`, and `eu-west-1` as `PROVIDED_BY` `aws`."*<br>• *"Connect `depgraph-prod-eu` to `egress-fw-1` via `ROUTES_THROUGH` with redundancy `single`."* |
+| `topology_browse` | Lists deployment and infrastructure nodes filtered by `layer`, `node_kind`, `environment`, or search query. | • *"List all firewalls, WAFs, and load balancers in production."*<br>• *"Show every cluster and availability zone modeled in the graph."* |
+| `infra_delete_node` | Deletes an infrastructure node (blocks if active dependents exist unless `force: true`). | • *"Delete unused load balancer `staging-alb-old`."*<br>• *"Force-remove decommissioned host `node-04` from the topology."* |
+
+#### 4. Commonality, Blast-Radius & Common-Mode Failure Risk Analysis
+
+| Tool | Purpose | Typical Chat Prompts / Phrases |
+| :--- | :--- | :--- |
+| `analyze_common_mode_failures` | Finds shared software and/or infrastructure dependencies across a suite of applications with exact provenance paths. | • *"What common-mode failure dependencies do `dependency-graph-mcp` and `graphrag` share across both crates and infrastructure?"*<br>• *"Find all shared network, WAF, firewall, and DNS dependencies across our production apps."* |
+| `analyze_blast_radius` | Simulates failure of one or more crates or infrastructure components and classifies each impacted app as `total_outage` vs. `degraded` with provenance paths. | • *"What is the blast radius if `cloudflare-waf` goes down?"*<br>• *"What breaks if availability zone `eu-west-1a` or `egress-fw-1` fails — which apps suffer a total outage vs. degraded mode?"*<br>• *"If `openssl` 3.0.12 has a critical bug, which deployed apps are affected?"* |
+| `analyze_spof_risks` | Ranks top single points of failure (SPOFs) and concentration risks across the portfolio, including topology coverage indicators. | • *"Rank our top single points of failure across all production applications."*<br>• *"Where are our biggest common-mode failure concentration risks right now, and which apps are missing deployment data?"* |
 
 ### Health Monitoring Sidecar (HaMS) API (`:8079`)
 
