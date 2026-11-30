@@ -1,0 +1,18 @@
+database:
+  url: "postgres://postgres:mysecretpassword@localhost:5432/dependency_graph"
+  pool_size: 10
+  timeout_seconds: 30
+api_prefix: "/api/dependency-graph/v1"
+server_host: "127.0.0.1"
+server_port: 8080
+hams:
+  address: "127.0.0.1:8079"
+  name: "dependency-graph-mcp"
+  version: "0.1.0"
+  logging: true
+mcp:
+  enabled: true
+  server_name: "dependency-graph-mcp"
+  instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment topologies, and common-mode failure risk analysis."
+logging:
+  level: "info"

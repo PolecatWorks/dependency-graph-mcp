@@ -1,6 +1,6 @@
 # Spec 01: Developer Tooling, CLI, Configuration Loader & Typed Errors
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Backend Foundations](../architecture/backend-foundations.md)
 * [AGENTS.md](../../AGENTS.md)

@@ -10,7 +10,7 @@ This directory contains the detailed technical specifications and Test-Driven De
 
 ## Index of Specifications (Execution Order)
 
-* [01. Developer Tooling, CLI, Configuration Loader & Typed Errors](./01-developer-tooling-and-config-spec.md) - `draft`
+* [01. Developer Tooling, CLI, Configuration Loader & Typed Errors](./01-developer-tooling-and-config-spec.md) - `complete`
 * [02. PostgreSQL Database Layer & Property-Graph Schema](./02-database-and-graph-schema-spec.md) - `draft`
 * [03. Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation](./03-axum-hams-and-mcp-foundation-spec.md) - `draft`
 * [04. Application & Crate Dependency Graph Repository & MCP Tools](./04-app-dependency-graph-mcp-tools-spec.md) - `draft`
