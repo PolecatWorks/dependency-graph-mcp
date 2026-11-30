@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-11-30`
-- **Related Specs**: *Pending Phase 1 PRD approval*
+- **Related Specs**: [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md)
 
 > [!NOTE]

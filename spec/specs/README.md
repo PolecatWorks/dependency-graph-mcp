@@ -8,6 +8,11 @@ This directory contains the detailed technical specifications and Test-Driven De
 * **`complete`**: Marked once the spec features and tests are fully implemented. Cannot be modified except to mark `deprecated`.
 * **`deprecated`**: Marked when a historical spec is superseded. Preserved for auditability.
 
-## Index of Specifications
+## Index of Specifications (Execution Order)
 
-*No build specifications have been created yet. Complete Phase 1 review of [`spec/prds/`](../prds/README.md) and [`spec/architecture/`](../architecture/README.md) before deriving numbered TDD specs (`01-...`, `02-...`, etc.).*
+* [01. Developer Tooling, CLI, Configuration Loader & Typed Errors](./01-developer-tooling-and-config-spec.md) - `draft`
+* [02. PostgreSQL Database Layer & Property-Graph Schema](./02-database-and-graph-schema-spec.md) - `draft`
+* [03. Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation](./03-axum-hams-and-mcp-foundation-spec.md) - `draft`
+* [04. Application & Crate Dependency Graph Repository & MCP Tools](./04-app-dependency-graph-mcp-tools-spec.md) - `draft`
+* [05. Deployment Topology Graph & Common-Mode Failure Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `draft`
+* [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `draft`

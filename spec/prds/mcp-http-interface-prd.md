@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-11-30`
-- **Related Specs**: *Pending Phase 1 PRD approval*
+- **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md), [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md)
 
 > [!NOTE]

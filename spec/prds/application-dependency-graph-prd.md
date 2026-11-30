@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-11-30`
-- **Related Specs**: *Pending Phase 1 PRD approval*
+- **Related Specs**: [02-database-and-graph-schema-spec.md](../specs/02-database-and-graph-schema-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md)
 
 > [!NOTE]
