@@ -101,10 +101,13 @@ charts/dependency-graph-mcp/
 
 ### 3. Pull Request CI (`ci.yml`) & Merge Queue Stubs (`skip-merge-queue.yml`)
 - **`.github/workflows/ci.yml` (`on: pull_request`)**:
-  - Uses `dorny/paths-filter@v3` with `backend` (`dependency-graph-container/**`, `Makefile`, `.github/workflows/ci.yml`) and `helm` (`charts/**`, `.github/workflows/ci.yml`) filters.
-  - **`Build & Test Backend`**: Spins up a `postgres:16` service container with `pg_isready` health checks, configures `dtolnay/rust-toolchain@stable` and `Swatinem/rust-cache@v2`, and executes `cargo check` and `cargo test -- --test-threads=1`.
-  - **`Helm Chart Lint`**: Runs `helm lint charts/dependency-graph-mcp`.
-- **`.github/workflows/skip-merge-queue.yml` (`on: merge_group`)**: Emits fast passing status checks for PR-level checks already validated prior to entering the merge queue.
+  - Uses `dorny/paths-filter@v3` with `backend` (`dependency-graph-container/**`, `Makefile`, `.github/workflows/ci.yml`) filter.
+  - **`Build & Test Backend`**: Spins up a `postgres:16` service container with `pg_isready` health checks, configures `dtolnay/rust-toolchain@stable` and `Swatinem/rust-cache@v2`, and executes:
+    1. `cargo check --manifest-path dependency-graph-container/Cargo.toml`
+    2. `cargo test --manifest-path dependency-graph-container/Cargo.toml -- --test-threads=1`
+    3. `cargo build --manifest-path dependency-graph-container/Cargo.toml`
+    4. `./dependency-graph-container/target/debug/app version` (verifying the compiled binary runs and outputs its version via the `version` subcommand).
+- **`.github/workflows/skip-merge-queue.yml` (`on: merge_group`)** *(when merge queue is enabled)*: Emits fast passing status checks for PR-level checks already validated prior to entering the merge queue.
 
 ### 4. Multi-Arch Docker Publish (`docker-publish.yml`) & Package Retention (`cleanup-dev-packages.yml`)
 - Computes `CONTENT_SHA` via `git log -1 --format=%H -- dependency-graph-container/ .github/workflows/docker-publish.yml`.

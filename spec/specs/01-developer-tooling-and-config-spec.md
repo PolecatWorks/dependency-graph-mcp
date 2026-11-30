@@ -37,8 +37,8 @@ Establish the Rust crate skeleton (`dependency-graph-container/`), standardized 
 - Targets (with `dg-be-*` aliases matching `Graphrag`):
   - `help`: Lists all targets.
   - `kill-ports`: Frees `8080` and `8079`.
-  - `dev` / `dg-be-dev`: Runs `cargo run --manifest-path dependency-graph-container/Cargo.toml -- -c $(CONFIG_FILE)`.
-  - `watch` / `dg-be-watch`: Runs `cd dependency-graph-container && DEPGRAPH_BE__LOGGING__LEVEL=debug cargo watch -w src -w config.yaml -x "run -- -c config.yaml"`.
+  - `dev` / `dg-be-dev`: Runs `cargo run --manifest-path dependency-graph-container/Cargo.toml -- serve -c $(CONFIG_FILE)`.
+  - `watch` / `dg-be-watch`: Runs `cd dependency-graph-container && DEPGRAPH_BE__LOGGING__LEVEL=debug cargo watch -w src -w config.yaml -x "run -- serve -c config.yaml"`.
   - `migrate` / `dg-be-migrate`: Ensures `sqlx-cli` is installed, runs `sqlx database create` and `sqlx migrate run`.
   - `test` / `dg-be-test`: Runs `cd dependency-graph-container && cargo test -- --test-threads=1`.
   - `test-robot` / `robot-test`: Runs `./integration-tests/run-tests-local.sh`.
@@ -46,19 +46,35 @@ Establish the Rust crate skeleton (`dependency-graph-container/`), standardized 
 
 ### 3. CLI (`src/cli.rs`)
 ```rust
-#[derive(Debug, Clone, clap::Parser)]
+#[derive(Debug, Clone, PartialEq, clap::Parser)]
 #[command(name = "dependency-graph-mcp", version, about = "Dependency Graph MCP HTTP Server")]
 pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+#[derive(Debug, Clone, PartialEq, clap::Subcommand)]
+pub enum Commands {
+    /// Print application name and version and exit
+    Version,
+
+    /// Start the HTTP MCP server and HaMS health sidecar
+    Serve(ServeArgs),
+}
+
+#[derive(Debug, Clone, PartialEq, clap::Args)]
+pub struct ServeArgs {
     /// Path to YAML configuration file
-    #[arg(short = 'c', long = "config")]
+    #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: std::path::PathBuf,
 
     /// Optional base directory for file-based secrets (username_file / password_file)
-    #[arg(short = 's', long = "secrets-dir")]
+    #[arg(short = 's', long = "secrets-dir", value_name = "DIR")]
     pub secrets_dir: Option<std::path::PathBuf>,
 }
 ```
-- Note: `--config` is required (no `Option<PathBuf>` and no silent fallback path) per `AGENTS.md`.
+- `app version` prints `<pkg_name> <pkg_version>` (e.g., `dependency-graph-mcp 0.1.0`) and exits `0` without loading config or connecting to PostgreSQL.
+- `app serve -c <FILE>` requires `--config` (no `Option<PathBuf>` and no silent fallback path) per `AGENTS.md`.
 
 ### 4. Centralized Configuration (`src/config.rs`) & Domain Configs
 - `AppConfig` composes:
@@ -114,8 +130,9 @@ logging:
 
 ### Unit Tests
 1. **`src/cli.rs`**:
-   - Parses `-c config.yaml` and `--config /path/to/config.yaml --secrets-dir /run/secrets`.
-   - Fails cleanly when `-c/--config` is omitted.
+   - Parses `app version` into `Commands::Version`.
+   - Parses `app serve -c config.yaml` and `app serve --config /path/to/config.yaml --secrets-dir /run/secrets` into `Commands::Serve(...)`.
+   - Fails cleanly when no subcommand is provided or when `serve` omits `-c/--config`.
 2. **`src/config.rs`**:
    - Loads valid YAML from a temporary file and passes `validate()`.
    - Verifies `DEPGRAPH_BE__SERVER_PORT` and `DEPGRAPH_BE__LOGGING__LEVEL` override YAML values.

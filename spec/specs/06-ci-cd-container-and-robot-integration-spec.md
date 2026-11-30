@@ -14,10 +14,10 @@ Implement the production container build (`dependency-graph-container/Dockerfile
 
 ### 1. Multi-Stage `cargo-chef` Dockerfile (`dependency-graph-container/Dockerfile`)
 - Builder base: `lukemathwalker/cargo-chef:latest-rust-1-bookworm` (`chef` → `planner` → `buildcache` → `buildcacherelease` → `build`).
-- Verifies compiled binary with `RUN /app/target/release/app --help`.
+- Verifies compiled binary with `RUN /app/target/release/app version`.
 - Runtime base: `debian:bookworm-slim` installing only `libssl3` and `ca-certificates`.
 - Copies `/usr/local/bin/app`, `/app/migrations`, and `/app/config.yaml`.
-- `EXPOSE 8080 8079`, `ENTRYPOINT ["/usr/local/bin/app"]`, `CMD ["-c", "/app/config.yaml"]`.
+- `EXPOSE 8080 8079`, `ENTRYPOINT ["/usr/local/bin/app"]`, `CMD ["serve", "-c", "/app/config.yaml"]`.
 - Includes `.dockerignore` excluding `target/`, `.git/`, and local artifacts.
 
 ### 2. Helm Chart (`charts/dependency-graph-mcp/`)
@@ -38,7 +38,7 @@ Implement the production container build (`dependency-graph-container/Dockerfile
 - `integration-all` (`kind: Test`, `type: exec`) invoking `./integration-tests/run-tests.sh`.
 
 ### 4. GitHub Actions Workflows (`.github/workflows/`)
-- `ci.yml` (`on: pull_request`): Path-filtered (`dorny/paths-filter@v3`) `Build & Test Backend` (`postgres:16` service container, `cargo check`, `cargo test -- --test-threads=1`) and `Helm Chart Lint` (`helm lint charts/dependency-graph-mcp`).
+- `ci.yml` (`on: pull_request`): Path-filtered (`dorny/paths-filter@v3`) `Build & Test Backend` (`postgres:16` service container, `cargo check`, `cargo test -- --test-threads=1`, `cargo build`, and `./dependency-graph-container/target/debug/app version` smoke check).
 - `skip-merge-queue.yml` (`on: merge_group`): Fast passing status stubs for PR-validated checks.
 - `docker-publish.yml` (`on: merge_group`, `push` to `main`): Content-SHA-addressed multi-arch (`linux/amd64`, `linux/arm64`) Buildx builds pushed to `ghcr.io/polecatworks/dependency-graph-mcp`, zero-rebuild retagging to `:main`/`:latest`, and `kubectl rollout restart` in `dependency-graph-dev`.
 - `helm-ci-pr.yaml` & `helm-ci-main.yaml`: PR chart lint and OCI push to `oci://ghcr.io/polecatworks/dependency-graph-mcp/helm`.
