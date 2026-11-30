@@ -139,6 +139,7 @@ classDiagram
 - Graph traversal (transitive dependencies, upstream blast radius, shared commonalities, SPOF detection) leverages PostgreSQL recursive CTEs (`WITH RECURSIVE`) with explicit cycle detection (`CYCLE` / visited-path arrays) and depth bounds, combined with Rust-side analysis for risk ranking and provenance path formatting.
 
 ### 4. Axum Web Service & MCP HTTP JSON-RPC 2.0 (`src/routes.rs`, `src/mcp/`)
+- **Minimal HTTP Surface Area**: Primary Axum routes are intentionally kept minimal — only `GET /hello` and `POST .../mcp` (no separate REST CRUD/BREAD endpoints), with health/metrics isolated on HaMS `:8079`.
 - **Zero-Rewrite Istio Prefix Nesting**: Mounts routes under `config.api_prefix` (`/api/dependency-graph/v1/hello`, `/api/dependency-graph/v1/mcp`) plus root-level compatibility aliases (`/hello`, `/mcp`, `/api/v1/mcp`).
 - **`rmcp` + `schemars` Tool Router**: Uses `rmcp` (`#[tool_router]`, `#[tool]`, `Parameters<T>`) and `schemars::JsonSchema` to auto-generate Draft-07 JSON Schemas for `tools/list`.
 - **Stateless JSON-RPC 2.0 Transport**: Handles `initialize`, `notifications/initialized` (`204 No Content`), `ping`, `tools/list`, and `tools/call` over standard `POST` with `application/json`.

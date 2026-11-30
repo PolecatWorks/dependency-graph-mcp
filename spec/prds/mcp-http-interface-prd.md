@@ -101,6 +101,7 @@ sequenceDiagram
 - Building a custom web chat frontend inside this repository (this service provides the MCP HTTP server that external chat interfaces and IDE agents connect to).
 - Embedding an internal LLM inference client inside the dependency graph service (reasoning and conversational UX live in the connected MCP chat client).
 - Keycloak, OIDC, or per-user HTTP authentication (the service runs locally without user auth; any credentials such as database access are supplied at startup via environment variables or secrets files).
+- Separate REST BREAD endpoints alongside MCP (HTTP surface area stays strictly minimal: connectivity check `/hello`, MCP HTTP JSON-RPC 2.0, and HaMS health/metrics sidecar).
 - WebSocket or stdio-only MCP transports in the initial release (HTTP JSON-RPC 2.0 is the primary transport).
 
 ---
@@ -111,7 +112,7 @@ sequenceDiagram
 - **Key Trade-offs**: Stateless HTTP POST JSON-RPC 2.0 vs. streaming SSE transport. Stateless HTTP POST matches `PolecatWorks/Graphrag` and simplifies Kubernetes/Istio deployment while remaining compatible with modern MCP HTTP clients.
 - **Open Questions**:
   - [x] ~~Should authentication (e.g., Keycloak JWKS bearer token verification matching `PolecatWorks/Graphrag`) be included in the initial release?~~ **Resolved**: No — local execution without Keycloak/user auth; only startup-configured env/secrets (e.g. DB credentials) are needed.
-  - [ ] Should REST read/admin endpoints be exposed alongside MCP (for debugging/UI), or should HTTP surface area stay strictly minimal (`/hello`, `/mcp`, and HaMS probes)?
+  - [x] ~~Should REST read/admin endpoints be exposed alongside MCP (for debugging/UI), or should HTTP surface area stay strictly minimal (`/hello`, `/mcp`, and HaMS probes)?~~ **Resolved**: Keep HTTP surface strictly minimal — `/hello`, MCP, and HaMS probes only.
 
 ---
 
