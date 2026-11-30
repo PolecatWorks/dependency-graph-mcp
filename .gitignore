@@ -1,0 +1,6 @@
+target/
+**/target/
+.DS_Store
+integration-tests/reports/
+robot-results/
+*.log
