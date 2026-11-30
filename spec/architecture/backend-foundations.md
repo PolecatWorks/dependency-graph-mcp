@@ -1,0 +1,182 @@
+# Backend Foundations Architecture (`dependency-graph-mcp`)
+
+## Overview
+This document defines the Rust microservice chassis, code structure, configuration, error handling, database, MCP transport, and observability standards for **Dependency Graph MCP**, modeled directly on [`PolecatWorks/Graphrag`](https://github.com/PolecatWorks/Graphrag).
+
+Unlike Graphrag, this service does not embed an internal LLM inference client (`rig-core`) or require `pgvector` embeddings; instead, it persists a relational property-graph network in PostgreSQL and exposes deterministic graph population and common-mode failure analysis tools over HTTP JSON-RPC 2.0 MCP so external chat interfaces and AI agents can drive the workflow.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    subgraph External["External Clients"]
+        Chat["AI Chat UI / IDE Agent\n(MCP HTTP JSON-RPC 2.0)"]
+        Robot["Robot Framework Runner"]
+    end
+
+    subgraph Container["dependency-graph-container (Rust)"]
+        CLI["Clap Derive CLI (src/cli.rs)\n(-c / --config, -s / --secrets-dir)"]
+        ConfigLoader["AppConfig Loader (src/config.rs)\n(YAML + DEPGRAPH_BE__ Env + File Secrets)"]
+
+        subgraph Core["Application Core (Tokio + Axum :8080)"]
+            Routes["Axum Router (src/routes.rs)\n(${api_prefix}/mcp, /mcp, /api/v1/mcp, /hello)"]
+            McpRpc["JSON-RPC 2.0 Dispatcher\n(src/mcp/rpc.rs)"]
+            McpServer["DependencyGraphMcpServer\n(rmcp #[tool_router], src/mcp/server.rs)"]
+            GraphMod["Graph Store & Repository\n(src/graph/)"]
+            AnalysisMod["Common-Mode Risk & Blast-Radius\n(src/analysis/)"]
+            State["AppState (src/state.rs)\n(PgPool, AppConfig, GraphService, McpServer)"]
+        end
+
+        HaMS["HaMS Sidecar (:8079)\n(src/hams_tools.rs)"]
+    end
+
+    PG[("PostgreSQL\n(SQLx Pool + Reversible Migrations)")]
+
+    CLI --> ConfigLoader
+    ConfigLoader -->|Validated AppConfig| State
+    Chat -->|HTTP POST JSON-RPC 2.0| Routes
+    Robot -->|HTTP + Probes| Routes
+    Robot -->|Probes & Metrics| HaMS
+    Routes --> McpRpc
+    McpRpc --> McpServer
+    McpServer --> GraphMod
+    McpServer --> AnalysisMod
+    GraphMod <-->|SQLx| PG
+    AnalysisMod <-->|SQLx| PG
+```
+
+---
+
+## Backend Module Structure (`dependency-graph-container/src/`)
+
+Mirroring `graphrag-container/src/` in `PolecatWorks/Graphrag`, the crate is structured into focused domain modules where each module owns its configuration struct, `thiserror` error enum, validation logic, and unit tests:
+
+```text
+dependency-graph-container/
+├── Cargo.toml
+├── Dockerfile
+├── config.yaml
+├── migrations/
+│   ├── <timestamp>_initial.up.sql
+│   └── <timestamp>_initial.down.sql
+└── src/
+    ├── main.rs            # BootError enum, fail-fast boot sequence, graceful shutdown
+    ├── cli.rs             # clap #[derive(Parser)] (-c/--config, -s/--secrets-dir)
+    ├── config.rs          # AppConfig, ConfigError, figment loader, delegated validation
+    ├── db.rs              # DatabaseConfig, DatabaseUrlConfig, DatabaseError, init_db & migrations
+    ├── logging.rs         # LoggingConfig, LoggingError, tracing-subscriber EnvFilter
+    ├── hams_tools.rs      # HamsHarness, HamsError (:8079 liveness/readiness/metrics/shutdown)
+    ├── state.rs           # AppState (PgPool, Arc<AppConfig>, GraphService, Arc<McpServer>)
+    ├── routes.rs          # Axum router with configurable api_prefix & tower-http TraceLayer
+    ├── graph/             # Software dependency & deployment topology graph models + SQLx queries
+    ├── analysis/          # Commonality, blast-radius, SPOF & common-mode failure risk engine
+    └── mcp/
+        ├── mod.rs         # McpConfig, McpError
+        ├── rpc.rs         # Stateless HTTP JSON-RPC 2.0 dispatcher
+        └── server.rs      # rmcp #[tool_router] + #[tool] handlers + schemars Draft-07 schemas
+```
+
+---
+
+## Core Components & Standards
+
+### 1. Developer Tooling (`Makefile`)
+A root-level `Makefile` provides standardized targets matching `PolecatWorks/Graphrag`:
+- `make dev` / `make dg-be-dev`: Frees ports `8080`/`8079` and runs `cargo run --manifest-path dependency-graph-container/Cargo.toml -- -c $(CONFIG_FILE)`.
+- `make watch` / `make dg-be-watch`: Runs `cargo watch` with `DEPGRAPH_BE__LOGGING__LEVEL=debug` for hot-reloading and verbose request/MCP tracing.
+- `make migrate` / `make dg-be-migrate`: Ensures `sqlx-cli` is installed, creates the database if needed, and executes `sqlx migrate run`.
+- `make test` / `make dg-be-test`: Runs `cargo test -- --test-threads=1`.
+- `make test-robot` / `make robot-test`: Executes `./integration-tests/run-tests-local.sh` against the already-running backend.
+- `make build-docker` / `make docker`, `make docker-run`, `make helm-lint`, `make garden-up`, `make garden-test`, `make garden-down`.
+
+### 2. CLI, Configuration & Typed Errors
+- **CLI (`src/cli.rs`)**: Uses `clap` with `#[derive(Parser)]` (`-c` / `--config <FILE>`, `-s` / `--secrets-dir <DIR>`).
+- **Centralized `AppConfig` (`src/config.rs`)**: Loaded via `figment` (YAML + `DEPGRAPH_BE__` env prefix + `figment_file_provider_adapter` for file-based DB credentials `username_file`/`password_file` relative to `--secrets-dir`).
+- **Configurable `api_prefix`**: Defaults to `"/api/dependency-graph/v1"`, validated non-empty, starting with `'/'`, and without a trailing `'/'` when length > 1.
+- **Modular Config Ownership**: `DatabaseConfig`, `McpConfig`, `LoggingConfig`, and `HamsConfig` are owned and validated by their respective modules; `AppConfig::validate()` delegates via `?`.
+- **Typed Error Hierarchy (`thiserror`)**: Every module defines its own `thiserror::Error` enum (`ConfigError`, `DatabaseError`, `GraphError`, `AnalysisError`, `McpError`, `HamsError`, `LoggingError`, `BootError`). Zero `Result<_, String>` and zero runtime `std::env::var` calls.
+
+```mermaid
+classDiagram
+    class ConfigError {
+        <<enumeration>>
+        ZeroServerPort
+        InvalidApiPrefix(String)
+        Database(DatabaseError)
+        Mcp(McpError)
+        Logging(LoggingError)
+    }
+    class McpError {
+        <<enumeration>>
+        InvalidApiPrefix
+        EmptyServerName
+        EmptyInstructions
+        ToolNotFound(String)
+        InvalidArguments(String)
+        EmptyGreetingName
+        Graph(GraphError)
+        Analysis(AnalysisError)
+        Serialization(serde_json::Error)
+    }
+    class DatabaseError {
+        <<enumeration>>
+        EmptyUrl
+        ZeroPoolSize
+        ZeroTimeout
+        ConnectionFailed(sqlx::Error)
+        MigrationFailed(MigrateError)
+    }
+    ConfigError --> DatabaseError : #[from]
+    ConfigError --> McpError : #[from]
+```
+
+### 3. PostgreSQL Storage Layer (`src/db.rs` & `migrations/`)
+- Uses `sqlx` (`tls-rustls`, `runtime-tokio`, `postgres`, `uuid`) with an explicit connection pool (`pool_size`, `timeout_seconds`).
+- Supports both direct `database.url` strings and structured `{ url, username_file, password_file }` secret resolution for Kubernetes mounts.
+- Runs embedded `sqlx::migrate!("./migrations")` automatically during startup before marking readiness.
+- Graph traversal (transitive dependencies, upstream blast radius, shared commonalities, SPOF detection) leverages PostgreSQL recursive CTEs (`WITH RECURSIVE`) with explicit cycle detection (`CYCLE` / visited-path arrays) and depth bounds, combined with Rust-side analysis for risk ranking and provenance path formatting.
+
+### 4. Axum Web Service & MCP HTTP JSON-RPC 2.0 (`src/routes.rs`, `src/mcp/`)
+- **Zero-Rewrite Istio Prefix Nesting**: Mounts routes under `config.api_prefix` (`/api/dependency-graph/v1/hello`, `/api/dependency-graph/v1/mcp`) plus root-level compatibility aliases (`/hello`, `/mcp`, `/api/v1/mcp`).
+- **`rmcp` + `schemars` Tool Router**: Uses `rmcp` (`#[tool_router]`, `#[tool]`, `Parameters<T>`) and `schemars::JsonSchema` to auto-generate Draft-07 JSON Schemas for `tools/list`.
+- **Stateless JSON-RPC 2.0 Transport**: Handles `initialize`, `notifications/initialized` (`204 No Content`), `ping`, `tools/list`, and `tools/call` over standard `POST` with `application/json`.
+- **Observability**: Wraps the router in `tower_http::trace::TraceLayer` and instruments `handle_json_rpc` and `call_tool` with `tracing` spans.
+
+### 5. Health Monitoring Sidecar (`src/hams_tools.rs`)
+- Runs the `hams` crate on a dedicated port (`:8079` by default) exposing `/hams/alive`, `/hams/ready`, `/hams/startup`, `/hams/version`, `/hams/metrics` (Prometheus), and `/hams/shutdown`.
+- Coordinates graceful shutdown of the primary Axum server via `tokio_util::sync::CancellationToken`.
+
+---
+
+## Fail-Fast Application Startup Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant Main as main.rs
+    participant CLI as Cli::parse()
+    participant Config as AppConfig (figment)
+    participant Log as tracing-subscriber
+    participant DB as PostgreSQL (sqlx)
+    participant HaMS as HaMS Sidecar (:8079)
+    participant Axum as Axum Listener (:8080)
+
+    Main->>CLI: Parse -c/--config & -s/--secrets-dir
+    Main->>Config: Load YAML + DEPGRAPH_BE__ + File Secrets
+    Main->>Config: config.validate() (Fail-fast)
+    Main->>Log: Build EnvFilter & init tracing
+    Main->>DB: Connect PgPool & run sqlx migrations
+    Main->>Axum: Build Router + AppState & bind :8080
+    Main->>HaMS: Start HaMS (:8079) & register CancellationToken
+    Note over Main,Axum: Service Ready (/hams/ready -> 200 OK)
+```
+
+---
+
+## Integration Testing (`make test-robot`)
+
+Following `PolecatWorks/Graphrag`, end-to-end integration tests use **Robot Framework** (`integration-tests/tests/*.robot`) with a custom Python keyword library (`integration-tests/lib/DependencyGraphApiLibrary.py`) targeting a running service:
+- **Local Mode (`./integration-tests/run-tests-local.sh`)**: Targets `http://localhost:8080` and `http://localhost:8079`.
+- **In-Cluster Mode (`./integration-tests/run-tests.sh`)**: Resolves the pod IP for direct `:8079` HaMS telemetry verification and tests `http://dependency-graph-mcp:80` via Kubernetes Service.
+- Every suite cleans up created graph fixtures in `[Teardown]` hooks so test runs remain isolated and repeatable.

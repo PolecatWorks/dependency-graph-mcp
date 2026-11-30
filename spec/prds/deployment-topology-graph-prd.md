@@ -1,0 +1,142 @@
+# PRD: Deployment & Infrastructure Topology Graph
+
+- **Status**: `draft`
+- **Owner**: `PolecatWorks`
+- **Last Updated**: `2026-11-30`
+- **Related Specs**: *Pending Phase 1 PRD approval*
+- **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md)
+
+> [!NOTE]
+> **PRD Scope Rule**: A PRD defines **Why** and **What** (product intent, user journeys, behavioral invariants, and measurable outcomes). It does not contain source code, data schemas, CLI flags, CI/CD definitions, or unit-test checklists.
+
+---
+
+## 1. Problem Statement & Why Now
+
+Two applications with completely different codebases and zero shared software libraries can still fail simultaneously because their deployments share underlying runtime or network infrastructure—the same Kubernetes cluster, bare-metal host, availability zone, cloud region, cloud provider, VPC/network, WAF, traffic filter, firewall, load balancer, or DNS provider.
+
+Without capturing deployment instances and their full infrastructure dependency chains alongside the software dependency graph, teams are blind to hidden operational coupling across their application suite.
+
+---
+
+## 2. Target Personas & Access
+
+| Persona | Goal / Job-to-be-Done | Role / Permission Boundary |
+| :--- | :--- | :--- |
+| **SRE / Infrastructure Engineer** | Model deployments of application versions and connect them to compute, orchestration, network, edge, and cloud components. | Read & write deployment and infrastructure topology. |
+| **Cloud / Enterprise Architect** | Review multi-region and multi-cloud placement of critical applications to verify resilience and isolation assumptions. | Read & analyze deployment topology. |
+| **Incident Commander** | Quickly trace which running deployments sit behind a degraded load balancer, WAF, firewall, zone, or DNS provider. | Read & reverse-traverse infrastructure impact. |
+| **AI Chat Assistant (via MCP)** | Interactively capture infrastructure topologies described in conversation or architecture notes and answer placement questions. | Delegated caller permissions via MCP interface. |
+
+---
+
+## 3. Core Capabilities & User Journeys
+
+```mermaid
+flowchart TD
+    AppVer["Application Version\n(e.g., checkout-svc v3.1.0)"]
+    Dep["Deployment Instance\n(e.g., checkout-prod-eu)"]
+
+    subgraph Compute["Compute & Orchestration Path"]
+        Pod["Pod / Workload"]
+        Host["Host / Node"]
+        Cluster["Cluster"]
+        Zone["Availability Zone"]
+        Region["Region"]
+        Cloud["Cloud Provider"]
+    end
+
+    subgraph EdgeNet["Network, Edge & Security Path"]
+        DNS["DNS Provider / Zone"]
+        WAF["WAF / Edge Filter"]
+        LB["Load Balancer"]
+        FW["Firewall / Security Gateway"]
+        Net["Network / VPC / Subnet"]
+    end
+
+    AppVer -->|DEPLOYED_AS| Dep
+    Dep -->|RUNS_ON| Pod
+    Pod -->|SCHEDULED_ON| Host
+    Host -->|MEMBER_OF| Cluster
+    Cluster -->|LOCATED_IN| Zone
+    Zone -->|PART_OF| Region
+    Region -->|PROVIDED_BY| Cloud
+
+    Dep -->|EXPOSED_VIA| LB
+    LB -->|PROTECTED_BY| WAF
+    WAF -->|RESOLVED_BY| DNS
+    Dep -->|ROUTES_THROUGH| FW
+    FW -->|ATTACHED_TO| Net
+    Net -->|LOCATED_IN| Region
+```
+
+### Key Capabilities
+- **Deployment Instance Modeling**: Link a specific `(application, version)` to one or more named deployments (e.g., `prod-us-east`, `prod-eu-west`, `dr-standby`), capturing environment and criticality attributes.
+- **Rich Infrastructure Taxonomy (Extensible)**: Support first-class infrastructure node types covering compute, orchestration, networking, edge, security, and cloud hierarchy—including pods, hosts/nodes, clusters, availability zones, regions, cloud providers, networks/VPCs/subnets, WAFs, traffic filters, firewalls, load balancers, DNS providers/zones, ingress controllers, CDNs, and custom user-defined component types.
+- **Multi-Dimensional Topology Relationships**: Allow a deployment to depend on multiple parallel infrastructure paths simultaneously (e.g., compute containment hierarchy, ingress/egress network path, DNS resolution, security/filtering controls, and shared backing services).
+- **Bidirectional Topology Exploration**: Traverse both **downstream** (from an application deployment down through pods, hosts, clusters, networks, firewalls, WAFs, load balancers, DNS, zones, regions, and cloud providers) and **upstream** (from any infrastructure component—such as a specific firewall, zone, or cloud provider—up to every deployment and application affected).
+- **Flexible Attributes & Metadata**: Store structured key-value properties on infrastructure nodes and relationships (e.g., redundancy mode such as active-active vs. active-passive, CIDR/subnet, vendor, tier, failover capability) to enrich risk analysis.
+
+---
+
+## 4. Product Invariants & UX Edge / Error States
+
+### Behavioral Invariants
+- **Deployment-to-Version Grounding**: Every deployment instance explicitly references an application (and version) so software-layer and infrastructure-layer graphs form a single connected network.
+- **Extensible Yet Normalized Taxonomy**: Core infrastructure categories (compute, network, security, edge, location/provider) use canonical names to ensure consistent grouping, while permitting custom component types so operators are never blocked from modeling specialized gear or SaaS dependencies.
+- **Relationship Direction Semantics**: Dependency edges preserve clear directional semantics ("A depends on / runs on / routes through B") so upstream blast-radius and downstream dependency queries remain unambiguous.
+- **No Silent Orphan Deletion**: Deleting an infrastructure node that still has active dependent deployments either requires explicit confirmation/cascade or returns a clear conflict listing dependent entities.
+
+### Edge, Failure & Degraded States
+| Scenario | Expected User / Caller Experience |
+| :--- | :--- |
+| **Empty / First-Run State** | Topology queries return empty results with clear guidance rather than errors. |
+| **Invalid Relationship or Missing Target** | Linking a deployment to a non-existent infrastructure node either explicitly creates the node (when requested) or returns a clear validation error identifying the missing endpoint. |
+| **Duplicate Infrastructure Node** | Re-registering an existing infrastructure component (e.g., `cluster-prod-1`) merges/updates attributes idempotently rather than creating duplicate nodes that would break commonality detection. |
+| **Partial Topology Depth** | Deployments may be modeled at coarse granularity first (e.g., directly to a region and WAF) and refined later (adding clusters, hosts, and pods) without breaking existing queries. |
+
+---
+
+## 5. Measurable Success Metrics & Benchmarks
+
+| Metric / Benchmark | Target | How Measured |
+| :--- | :--- | :--- |
+| **Full-Stack Path Completeness** | 100% accurate downstream and upstream traversal across 6+ infrastructure hops | Automated integration test suite |
+| **Entity Deduplication** | 0 split-brain duplicates when two applications independently reference the same shared cluster, WAF, firewall, or DNS | Automated integration test suite |
+| **Incremental Refinement** | Inserting intermediate layers (e.g., host between pod and cluster) preserves end-to-end reachability | Integration test suite |
+
+---
+
+## 6. Explicit Non-Goals / Out of Scope
+
+- Live Kubernetes cluster scraping, cloud provider API discovery agents, or real-time infrastructure telemetry ingestion in the initial release (operators and external automation/chat agents populate the graph via MCP).
+- Automated remediation, traffic shifting, or infrastructure-as-code provisioning.
+
+---
+
+## 7. Risks, Trade-offs & Open Questions
+
+- **Risks & Mitigations**: Ephemeral pods change names frequently in Kubernetes. Mitigation: allow modeling at either workload/deployment/replica-set level or pod level depending on operator preference.
+- **Key Trade-offs**: Strict predefined schema per infrastructure type vs. a flexible typed graph model with canonical type labels and JSON metadata. A flexible typed graph avoids schema churn every time a new network/security appliance type is introduced.
+- **Open Questions**:
+  - [ ] Should relationships carry an optional `redundancy` / `failover` attribute (e.g., `single`, `active-active`, `active-passive`) from day one to distinguish hard SPOFs from redundant pairs?
+  - [ ] Should we support grouping multiple deployments into an environment or logical service boundary (e.g., `production`, `payments-suite`)?
+
+---
+
+## 8. Cross-Repo Boundaries
+
+| Dependency / Consumer | Direction | Canonical Contract |
+| :--- | :--- | :--- |
+| **Application & Version Dependency Graph** | Internal sibling domain | [Application Dependency Graph PRD](./application-dependency-graph-prd.md) |
+| **Commonality & Common-Mode Failure Analysis** | Downstream consumer | [Common-Mode Failure Analysis PRD](./common-mode-failure-analysis-prd.md) |
+| **MCP HTTP Interface** | Upstream transport | [MCP HTTP Interface PRD](./mcp-http-interface-prd.md) |
+
+---
+
+## PRD Quality Gate (Pre-Review Checklist)
+
+- [x] Metadata header (`Status`, `Owner`, `Last Updated`, `Related Specs`) is complete.
+- [x] Problem statement, personas, measurable metrics, explicit non-goals, and risks are filled in.
+- [x] Contains **zero** source code, structs/interfaces, SQL DDL, CSS/Tailwind classes, CI/CD YAML, or file paths.
+- [x] Indexed in [`spec/prds/README.md`](./README.md) with relative Markdown links.
