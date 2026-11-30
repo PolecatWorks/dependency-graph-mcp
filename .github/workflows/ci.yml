@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          ref: ${{ github.event.merge_group.base_ref || github.ref }}
+          filters: |
+            backend:
+              - 'dependency-graph-container/**'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+
+  backend-test:
+    name: Build & Test Backend
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dependency_graph_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'dependency-graph-container -> target'
+
+      - name: Run Cargo Check
+        run: cargo check --manifest-path dependency-graph-container/Cargo.toml
+
+      - name: Run Backend Unit Tests
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/dependency_graph_db
+        run: cargo test --manifest-path dependency-graph-container/Cargo.toml -- --test-threads=1
+
+      - name: Build Backend Binary
+        run: cargo build --manifest-path dependency-graph-container/Cargo.toml
+
+      - name: Verify App Runs and Shows Version Subcommand
+        run: |
+          VERSION_OUT=$(./dependency-graph-container/target/debug/app version)
+          echo "App version output: ${VERSION_OUT}"
+          test -n "${VERSION_OUT}"
