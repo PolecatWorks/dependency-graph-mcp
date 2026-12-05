@@ -9,7 +9,9 @@ use sqlx::PgPool;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ImpactLevel {
     Degraded,
@@ -30,7 +32,7 @@ pub struct AnalyzeBlastRadiusRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ImpactedNode {
     pub canonical_key: String,
     pub layer: String,
@@ -42,7 +44,7 @@ pub struct ImpactedNode {
     pub provenance_paths: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct ActivatedFailureHandler {
     pub canonical_key: String,
     pub layer: String,
@@ -51,7 +53,7 @@ pub struct ActivatedFailureHandler {
     pub trigger_path: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AnalyzeBlastRadiusResult {
     pub failed_node_keys: Vec<String>,
     pub impacted_nodes: Vec<ImpactedNode>,

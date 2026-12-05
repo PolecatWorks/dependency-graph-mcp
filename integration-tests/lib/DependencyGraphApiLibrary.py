@@ -27,26 +27,44 @@ class DependencyGraphApiLibrary:
         resp = requests.get(f"{self.base_url}{path}", timeout=10)
         return resp
 
-    def mcp_raw_request(self, payload, endpoint_path=None):
+    def mcp_raw_request(self, payload, endpoint_path=None, headers=None):
         path = endpoint_path or f"{self.api_prefix}/mcp"
+        req_headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        if headers is not None:
+            req_headers = headers
         resp = requests.post(
             f"{self.base_url}{path}",
             json=payload,
-            headers={"Content-Type": "application/json"},
+            headers=req_headers,
             timeout=15,
         )
         return resp
 
-    def mcp_initialize(self):
+    def mcp_initialize(self, protocol_version="2025-03-26"):
         resp = self.mcp_raw_request(
-            {"jsonrpc": "2.0", "id": self._next_id(), "method": "initialize", "params": {}}
+            {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": protocol_version,
+                    "capabilities": {},
+                    "clientInfo": {
+                        "name": "robot-framework-suite",
+                        "version": "0.1.0",
+                    },
+                },
+            }
         )
         assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
         return resp.json()["result"]
 
     def mcp_notify_initialized(self):
         resp = self.mcp_raw_request({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        assert resp.status_code == 204, f"Expected 204, got {resp.status_code}: {resp.text}"
+        assert resp.status_code == 202, f"Expected 202, got {resp.status_code}: {resp.text}"
         return resp.status_code
 
     def mcp_ping(self):
@@ -80,6 +98,8 @@ class DependencyGraphApiLibrary:
             assert is_error, f"Expected tool '{name}' error, got success: {text}"
             return text
         assert not is_error, f"Unexpected tool '{name}' error: {text}"
+        if "structuredContent" in result and result["structuredContent"] is not None:
+            return result["structuredContent"]
         try:
             return json.loads(text)
         except json.JSONDecodeError:

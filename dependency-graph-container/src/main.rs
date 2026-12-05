@@ -81,14 +81,14 @@ async fn run() -> Result<(), BootError> {
                 .expect("server_host already validated as IpAddr");
             let bind_addr = SocketAddr::new(host_ip, config.server_port);
             let hams_config = config.hams.clone();
+            let ct = CancellationToken::new();
 
-            let state = AppState::new(pool.clone(), config);
+            let state = AppState::new(pool.clone(), config, ct.clone());
             let router = routes::build_router(state);
             let listener = TcpListener::bind(bind_addr).await?;
             info!("Primary Axum HTTP listener bound on http://{bind_addr}");
 
             // 5. Start HaMS sidecar (:8079) with graceful shutdown token
-            let ct = CancellationToken::new();
             let mut hams = HamsHarness::start(hams_config, pool, ct.clone()).await?;
             info!("HaMS health sidecar started");
 

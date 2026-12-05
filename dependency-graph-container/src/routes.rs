@@ -1,31 +1,72 @@
-use crate::mcp::rpc::handle_json_rpc;
 use crate::state::AppState;
-use axum::{
-    Router,
-    routing::{get, post},
+use axum::{Router, http::StatusCode, routing::get};
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
+use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 
 async fn hello_handler() -> &'static str {
     "Hello, World!"
 }
 
+async fn mcp_disabled_handler() -> (StatusCode, &'static str) {
+    (StatusCode::SERVICE_UNAVAILABLE, "MCP server is disabled")
+}
+
 pub fn build_router(state: AppState) -> Router {
     let prefix = state.config.api_prefix.trim_end_matches('/');
+    let prefixed_hello = if !prefix.is_empty() && prefix != "/" {
+        Some(format!("{prefix}/hello"))
+    } else {
+        None
+    };
+    let prefixed_mcp = if !prefix.is_empty() && prefix != "/" {
+        Some(format!("{prefix}/mcp"))
+    } else {
+        None
+    };
 
-    let mut router = Router::new()
-        .route("/hello", get(hello_handler))
-        .route("/mcp", post(handle_json_rpc))
-        .route("/api/v1/mcp", post(handle_json_rpc));
+    let mut router = Router::new().route("/hello", get(hello_handler));
+    if let Some(ref path) = prefixed_hello
+        && path != "/hello"
+    {
+        router = router.route(path, get(hello_handler));
+    }
 
-    if !prefix.is_empty() && prefix != "/" {
-        let prefixed_hello = format!("{prefix}/hello");
-        let prefixed_mcp = format!("{prefix}/mcp");
-        if prefixed_hello != "/hello" {
-            router = router.route(&prefixed_hello, get(hello_handler));
+    if state.config.mcp.enabled {
+        let mut http_config = StreamableHttpServerConfig::default();
+        http_config.legacy_session_mode = false;
+        http_config.json_response = true;
+        http_config.allowed_hosts = state.config.mcp.allowed_hosts.clone();
+        http_config.cancellation_token = state.shutdown_token.clone();
+
+        let mcp_server = state.mcp_server.clone();
+        let mcp_service = StreamableHttpService::new(
+            move || Ok(mcp_server.clone()),
+            Arc::new(NeverSessionManager::default()),
+            http_config,
+        );
+
+        router = router
+            .route_service("/mcp", mcp_service.clone())
+            .route_service("/api/v1/mcp", mcp_service.clone());
+
+        if let Some(ref path) = prefixed_mcp
+            && path != "/mcp"
+            && path != "/api/v1/mcp"
+        {
+            router = router.route_service(path, mcp_service);
         }
-        if prefixed_mcp != "/mcp" && prefixed_mcp != "/api/v1/mcp" {
-            router = router.route(&prefixed_mcp, post(handle_json_rpc));
+    } else {
+        router = router
+            .route("/mcp", axum::routing::any(mcp_disabled_handler))
+            .route("/api/v1/mcp", axum::routing::any(mcp_disabled_handler));
+        if let Some(ref path) = prefixed_mcp
+            && path != "/mcp"
+            && path != "/api/v1/mcp"
+        {
+            router = router.route(path, axum::routing::any(mcp_disabled_handler));
         }
     }
 
@@ -46,6 +87,7 @@ mod tests {
     use hams::hams::config::HamsConfig;
     use http_body_util::BodyExt;
     use serde_json::{Value, json};
+    use tokio_util::sync::CancellationToken;
     use tower::ServiceExt;
 
     async fn test_router() -> Router {
@@ -70,14 +112,16 @@ mod tests {
             mcp: McpConfig::default(),
             logging: LoggingConfig::default(),
         };
-        build_router(AppState::new(pool, config))
+        build_router(AppState::new(pool, config, CancellationToken::new()))
     }
 
     async fn post_mcp(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
         let req = Request::builder()
             .method("POST")
             .uri(path)
+            .header("host", "localhost")
             .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
             .body(Body::from(body.to_string()))
             .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
@@ -86,9 +130,27 @@ mod tests {
         let parsed = if bytes.is_empty() {
             Value::Null
         } else {
-            serde_json::from_slice(&bytes).unwrap()
+            serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+                Value::String(String::from_utf8_lossy(&bytes).into_owned())
+            })
         };
         (status, parsed)
+    }
+
+    fn init_payload(id: i64) -> Value {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {
+                    "name": "router-test-client",
+                    "version": "0.1.0"
+                }
+            }
+        })
     }
 
     #[tokio::test]
@@ -109,29 +171,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_mcp_streamable_http_headers_and_dns_rebinding_guards() {
+        let app = test_router().await;
+
+        // Missing Accept header -> 406 Not Acceptable
+        let req_no_accept = Request::builder()
+            .method("POST")
+            .uri("/api/dependency-graph/v1/mcp")
+            .header("host", "localhost")
+            .header("content-type", "application/json")
+            .body(Body::from(init_payload(1).to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(req_no_accept).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_ACCEPTABLE);
+
+        // Disallowed Host header -> 403 Forbidden (DNS rebinding guard)
+        let req_bad_host = Request::builder()
+            .method("POST")
+            .uri("/api/dependency-graph/v1/mcp")
+            .header("host", "evil.example.com")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .body(Body::from(init_payload(1).to_string()))
+            .unwrap();
+        let resp = app.clone().oneshot(req_bad_host).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn test_mcp_lifecycle_hello_and_protocol_errors() {
         let app = test_router().await;
 
         // 1. initialize
-        let (status, body) = post_mcp(
-            &app,
-            "/api/dependency-graph/v1/mcp",
-            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
-        )
-        .await;
+        let (status, body) =
+            post_mcp(&app, "/api/dependency-graph/v1/mcp", init_payload(1)).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(body["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(body["result"]["serverInfo"]["name"], "dependency-graph-mcp");
         assert!(!body["result"]["instructions"].as_str().unwrap().is_empty());
 
-        // 2. notifications/initialized -> 204
+        // 2. notifications/initialized -> 202 Accepted
         let (status, _) = post_mcp(
             &app,
             "/mcp",
             json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         )
         .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::ACCEPTED);
 
         // 3. ping -> {}
         let (status, body) = post_mcp(
@@ -143,7 +229,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["result"], json!({}));
 
-        // 4. tools/list -> contains hello with valid JSON schema
+        // 4. tools/list -> 21 tools with inputSchema, annotations, and outputSchema
         let (status, body) = post_mcp(
             &app,
             "/api/dependency-graph/v1/mcp",
@@ -152,9 +238,17 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let tools = body["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 21);
         let hello_tool = tools.iter().find(|t| t["name"] == "hello").unwrap();
         assert_eq!(hello_tool["inputSchema"]["type"], "object");
         assert!(hello_tool["inputSchema"]["properties"]["name"].is_object());
+        assert_eq!(hello_tool["annotations"]["readOnlyHint"], true);
+
+        let blast_tool = tools
+            .iter()
+            .find(|t| t["name"] == "analyze_blast_radius")
+            .unwrap();
+        assert_eq!(blast_tool["outputSchema"]["type"], "object");
 
         // 5. tools/call hello valid trimmed
         let (status, body) = post_mcp(
@@ -187,24 +281,41 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["result"]["isError"], true);
 
-        // 7. Protocol errors: missing method (-32600), unknown method (-32601), missing params.name (-32602), unknown tool (isError: true)
-        let (_, body) = post_mcp(&app, "/mcp", json!({"jsonrpc": "2.0", "id": 6})).await;
+        // 7. tools/call invalid arguments -> isError: true (self-correctable tool error)
+        let (status, body) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {"name": "hello", "arguments": {}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["result"]["isError"], true);
+
+        // 8. Protocol errors: missing method (-32600), unknown method (-32601), missing params.name (-32600), unknown tool (-32602)
+        let (status, body) = post_mcp(&app, "/mcp", json!({"jsonrpc": "2.0", "id": 7})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], -32600);
 
         let (_, body) = post_mcp(
             &app,
             "/mcp",
-            json!({"jsonrpc": "2.0", "id": 7, "method": "bogus/method"}),
+            json!({"jsonrpc": "2.0", "id": 8, "method": "bogus/method"}),
         )
         .await;
         assert_eq!(body["error"]["code"], -32601);
 
-        let (_, body) = post_mcp(
+        let (status, body) = post_mcp(
             &app,
             "/mcp",
-            json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {}}),
+            json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {}}),
         )
         .await;
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(body["error"]["code"], -32602);
 
         let (_, body) = post_mcp(
@@ -212,13 +323,13 @@ mod tests {
             "/mcp",
             json!({
                 "jsonrpc": "2.0",
-                "id": 9,
+                "id": 10,
                 "method": "tools/call",
                 "params": {"name": "nonexistent_tool", "arguments": {}}
             }),
         )
         .await;
-        assert_eq!(body["result"]["isError"], true);
+        assert_eq!(body["error"]["code"], -32602);
     }
 
     #[tokio::test]
@@ -226,12 +337,8 @@ mod tests {
         let app = test_router().await;
 
         // initialize advertises tools, prompts, and resources
-        let (status, init) = post_mcp(
-            &app,
-            "/api/dependency-graph/v1/mcp",
-            json!({"jsonrpc": "2.0", "id": 100, "method": "initialize", "params": {}}),
-        )
-        .await;
+        let (status, init) =
+            post_mcp(&app, "/api/dependency-graph/v1/mcp", init_payload(100)).await;
         assert_eq!(status, StatusCode::OK);
         assert!(init["result"]["capabilities"]["tools"].is_object());
         assert!(init["result"]["capabilities"]["prompts"].is_object());

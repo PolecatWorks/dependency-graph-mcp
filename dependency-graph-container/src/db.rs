@@ -113,6 +113,7 @@ impl DatabaseUrlConfig {
     }
 
     /// Assembles and parses the final connection URL using already-loaded username/password fields.
+    #[cfg(test)]
     pub fn connection_url(&self) -> Result<Url, DatabaseError> {
         self.resolve_connection_url(None)
     }

@@ -3,6 +3,10 @@ use crate::graph::dataflow::{DATA_NODE_KINDS, EVENT_NODE_KINDS, PROCESSING_NODE_
 use crate::graph::polarity::{ALL_CANONICAL_RELATIONS, EdgePolarity, polarity_for_relation};
 use crate::graph::topology::INFRA_NODE_KINDS;
 use crate::mcp::McpError;
+use rmcp::{
+    ErrorData,
+    model::{ReadResourceResult, Resource, ResourceContents},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -14,28 +18,6 @@ pub const URI_EXAMPLE_PIPELINE: &str = "depgraph://docs/examples/enterprise-pipe
 pub const URI_GRAPH_SUMMARY: &str = "depgraph://graph/summary";
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ResourceDescriptor {
-    pub uri: String,
-    pub name: String,
-    pub description: String,
-    #[serde(rename = "mimeType")]
-    pub mime_type: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ResourceContent {
-    pub uri: String,
-    #[serde(rename = "mimeType")]
-    pub mime_type: String,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ResourceReadResult {
-    pub contents: Vec<ResourceContent>,
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct GraphSummarySnapshot {
     pub total_nodes: i64,
     pub total_edges: i64,
@@ -45,32 +27,28 @@ pub struct GraphSummarySnapshot {
     pub registered_applications: Vec<String>,
 }
 
-pub fn list_resources() -> Vec<ResourceDescriptor> {
+pub fn list_resources() -> Vec<Resource> {
     vec![
-        ResourceDescriptor {
-            uri: URI_MODELING_GUIDE.to_string(),
-            name: "Dependency Graph Modeling Guide".to_string(),
-            description: "Concise modeling reference covering all 6 layers, canonical key formats, natural relation polarity, AND/OR/optional criticality, on_failure isolation, and API-driven enrichment.".to_string(),
-            mime_type: "text/markdown".to_string(),
-        },
-        ResourceDescriptor {
-            uri: URI_TAXONOMY.to_string(),
-            name: "Canonical Layer, Node Kind & Relation Taxonomy".to_string(),
-            description: "Machine-readable single-source-of-truth JSON listing all valid layers, node kinds, relations, polarities, delivery modes, criticality levels, and trigger conditions.".to_string(),
-            mime_type: "application/json".to_string(),
-        },
-        ResourceDescriptor {
-            uri: URI_EXAMPLE_PIPELINE.to_string(),
-            name: "Enterprise Pipeline Reference Example".to_string(),
-            description: "Worked JSON payload for dataflow_register_pipeline demonstrating Billing + Sales exports, SFTP/S3 platforms, ingest+split Kafka stream, API enrichment, AND-join, schedule, and on_success/on_failure events.".to_string(),
-            mime_type: "application/json".to_string(),
-        },
-        ResourceDescriptor {
-            uri: URI_GRAPH_SUMMARY.to_string(),
-            name: "Live Graph Inventory Summary".to_string(),
-            description: "Live read-only PostgreSQL summary of total nodes/edges, counts grouped by layer, domain, and environment, and registered applications.".to_string(),
-            mime_type: "application/json".to_string(),
-        },
+        Resource::new(URI_MODELING_GUIDE, "Dependency Graph Modeling Guide")
+            .with_description(
+                "Concise modeling reference covering all 6 layers, canonical key formats, natural relation polarity, AND/OR/optional criticality, on_failure isolation, and API-driven enrichment.",
+            )
+            .with_mime_type("text/markdown"),
+        Resource::new(URI_TAXONOMY, "Canonical Layer, Node Kind & Relation Taxonomy")
+            .with_description(
+                "Machine-readable single-source-of-truth JSON listing all valid layers, node kinds, relations, polarities, delivery modes, criticality levels, and trigger conditions.",
+            )
+            .with_mime_type("application/json"),
+        Resource::new(URI_EXAMPLE_PIPELINE, "Enterprise Pipeline Reference Example")
+            .with_description(
+                "Worked JSON payload for dataflow_register_pipeline demonstrating Billing + Sales exports, SFTP/S3 platforms, ingest+split Kafka stream, API enrichment, AND-join, schedule, and on_success/on_failure events.",
+            )
+            .with_mime_type("application/json"),
+        Resource::new(URI_GRAPH_SUMMARY, "Live Graph Inventory Summary")
+            .with_description(
+                "Live read-only PostgreSQL summary of total nodes/edges, counts grouped by layer, domain, and environment, and registered applications.",
+            )
+            .with_mime_type("application/json"),
     ]
 }
 
@@ -270,47 +248,34 @@ async fn query_graph_summary(pool: &PgPool) -> Result<GraphSummarySnapshot, McpE
     })
 }
 
-pub async fn read_resource(pool: &PgPool, uri: &str) -> Result<ResourceReadResult, McpError> {
+fn json_resource(uri: &str, value: &impl Serialize) -> Result<ReadResourceResult, ErrorData> {
+    let text = serde_json::to_string_pretty(value)
+        .map_err(|err| ErrorData::internal_error(format!("Serialization error: {err}"), None))?;
+    Ok(ReadResourceResult::new(vec![
+        ResourceContents::text(text, uri).with_mime_type("application/json"),
+    ]))
+}
+
+pub async fn read_resource(pool: &PgPool, uri: &str) -> Result<ReadResourceResult, ErrorData> {
     match uri.trim() {
-        URI_MODELING_GUIDE => Ok(ResourceReadResult {
-            contents: vec![ResourceContent {
-                uri: URI_MODELING_GUIDE.to_string(),
-                mime_type: "text/markdown".to_string(),
-                text: MODELING_GUIDE_MD.to_string(),
-            }],
-        }),
-        URI_TAXONOMY => {
-            let text = serde_json::to_string_pretty(&build_taxonomy_json())?;
-            Ok(ResourceReadResult {
-                contents: vec![ResourceContent {
-                    uri: URI_TAXONOMY.to_string(),
-                    mime_type: "application/json".to_string(),
-                    text,
-                }],
-            })
-        }
-        URI_EXAMPLE_PIPELINE => {
-            let text = serde_json::to_string_pretty(&build_example_pipeline_json())?;
-            Ok(ResourceReadResult {
-                contents: vec![ResourceContent {
-                    uri: URI_EXAMPLE_PIPELINE.to_string(),
-                    mime_type: "application/json".to_string(),
-                    text,
-                }],
-            })
-        }
+        URI_MODELING_GUIDE => Ok(ReadResourceResult::new(vec![
+            ResourceContents::text(MODELING_GUIDE_MD, URI_MODELING_GUIDE)
+                .with_mime_type("text/markdown"),
+        ])),
+        URI_TAXONOMY => json_resource(URI_TAXONOMY, &build_taxonomy_json()),
+        URI_EXAMPLE_PIPELINE => json_resource(URI_EXAMPLE_PIPELINE, &build_example_pipeline_json()),
         URI_GRAPH_SUMMARY => {
-            let summary = query_graph_summary(pool).await?;
-            let text = serde_json::to_string_pretty(&summary)?;
-            Ok(ResourceReadResult {
-                contents: vec![ResourceContent {
-                    uri: URI_GRAPH_SUMMARY.to_string(),
-                    mime_type: "application/json".to_string(),
-                    text,
-                }],
-            })
+            let summary = query_graph_summary(pool).await.map_err(|err| {
+                ErrorData::internal_error(format!("Failed to read graph summary: {err}"), None)
+            })?;
+            json_resource(URI_GRAPH_SUMMARY, &summary)
         }
-        unknown => Err(McpError::ResourceNotFound(unknown.to_string())),
+        unknown => Err(ErrorData::resource_not_found(
+            format!(
+                "Resource not found: '{unknown}'. Call resources/list to inspect available URIs."
+            ),
+            None,
+        )),
     }
 }
 
@@ -319,6 +284,16 @@ mod tests {
     use super::*;
     use crate::db::test_support;
     use crate::graph::dataflow::{DataflowRegisterPipelineRequest, register_pipeline};
+    use rmcp::model::ErrorCode;
+
+    fn extract_text(res: &ReadResourceResult) -> (&str, Option<&str>) {
+        match &res.contents[0] {
+            ResourceContents::TextResourceContents {
+                text, mime_type, ..
+            } => (text.as_str(), mime_type.as_deref()),
+            _ => panic!("expected TextResourceContents"),
+        }
+    }
 
     #[test]
     fn test_list_resources_and_static_taxonomy_parity() {
@@ -351,30 +326,34 @@ mod tests {
         test_support::truncate_graph(&pool).await;
 
         let guide = read_resource(&pool, URI_MODELING_GUIDE).await.unwrap();
-        assert_eq!(guide.contents[0].mime_type, "text/markdown");
-        assert!(guide.contents[0].text.contains("CALLS"));
+        let (guide_text, guide_mime) = extract_text(&guide);
+        assert_eq!(guide_mime, Some("text/markdown"));
+        assert!(guide_text.contains("CALLS"));
 
         let empty_summary = read_resource(&pool, URI_GRAPH_SUMMARY).await.unwrap();
-        let empty_json: Value = serde_json::from_str(&empty_summary.contents[0].text).unwrap();
+        let (empty_text, _) = extract_text(&empty_summary);
+        let empty_json: Value = serde_json::from_str(empty_text).unwrap();
         assert_eq!(empty_json["total_nodes"], 0);
         assert_eq!(empty_json["total_edges"], 0);
 
-        // Register the worked example pipeline directly into PostgreSQL!
+        // Register the worked example pipeline directly into PostgreSQL
         let example_req: DataflowRegisterPipelineRequest =
             serde_json::from_value(build_example_pipeline_json()).unwrap();
         register_pipeline(&pool, example_req).await.unwrap();
 
         let live_summary = read_resource(&pool, URI_GRAPH_SUMMARY).await.unwrap();
-        let live_json: Value = serde_json::from_str(&live_summary.contents[0].text).unwrap();
+        let (live_text, live_mime) = extract_text(&live_summary);
+        assert_eq!(live_mime, Some("application/json"));
+        let live_json: Value = serde_json::from_str(live_text).unwrap();
         assert_eq!(live_json["total_nodes"], 22);
         assert_eq!(live_json["total_edges"], 24);
         assert!(live_json["counts_by_domain"]["billing"].as_i64().unwrap() > 0);
         assert!(live_json["counts_by_layer"]["processing"].as_i64().unwrap() > 0);
 
-        assert!(matches!(
-            read_resource(&pool, "depgraph://docs/unknown").await,
-            Err(McpError::ResourceNotFound(_))
-        ));
+        let err = read_resource(&pool, "depgraph://docs/unknown")
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::RESOURCE_NOT_FOUND);
 
         test_support::truncate_graph(&pool).await;
     }

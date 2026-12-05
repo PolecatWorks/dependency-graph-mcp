@@ -38,7 +38,7 @@ pub struct AppRegisterDependenciesRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AppRegisterDependenciesResult {
     pub app_key: String,
     pub app_version_key: String,
@@ -55,7 +55,7 @@ pub struct DependencyRegisterTransitiveRequest {
     pub replace_existing: Option<bool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DependencyRegisterTransitiveResult {
     pub dependency_key: String,
     pub dependencies_upserted: usize,
@@ -69,14 +69,14 @@ pub struct AppBrowseRequest {
     pub offset: Option<usize>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AppSummary {
     pub canonical_key: String,
     pub name: String,
     pub versions: Vec<AppVersionSummary>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AppVersionSummary {
     pub canonical_key: String,
     pub version: String,
@@ -91,7 +91,7 @@ pub struct AppGetDependenciesRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ResolvedDependency {
     pub canonical_key: String,
     pub ecosystem: Option<String>,
@@ -103,7 +103,7 @@ pub struct ResolvedDependency {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AppDependenciesResult {
     pub app_name: String,
     pub app_version: String,
@@ -119,7 +119,7 @@ pub struct FindCommonDependenciesRequest {
     pub min_shared_count: Option<usize>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DependencyUsage {
     pub app_name: String,
     pub app_version: String,
@@ -128,7 +128,7 @@ pub struct DependencyUsage {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SharedDependencyGroup {
     pub ecosystem: String,
     pub dependency_name: String,
@@ -138,7 +138,7 @@ pub struct SharedDependencyGroup {
     pub usages: Vec<DependencyUsage>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct FindCommonDependenciesResult {
     pub apps_evaluated: Vec<String>,
     pub shared_dependencies: Vec<SharedDependencyGroup>,
@@ -150,7 +150,7 @@ pub struct AppDeleteRequest {
     pub app_version: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AppDeleteResult {
     pub deleted_keys: Vec<String>,
 }

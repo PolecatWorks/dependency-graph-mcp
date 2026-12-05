@@ -15,7 +15,7 @@ clap = { version = "4", features = ["derive"] }
 figment = { version = "0.10", features = ["yaml", "env"] }
 figment_file_provider_adapter = "~0.1"
 hams = { git = "https://github.com/PolecatWorks/hams.git", version = "0.3.0" }
-rmcp = "3.12"
+rmcp = { version = "3.12", features = ["transport-streamable-http-server"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

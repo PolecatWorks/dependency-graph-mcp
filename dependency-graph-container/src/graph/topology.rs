@@ -65,7 +65,7 @@ pub struct DeploymentRegisterRequest {
     pub infrastructure_links: Option<Vec<InfraLinkInput>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DeploymentRegisterResult {
     pub app_version_key: String,
     pub deployment_key: String,
@@ -80,7 +80,7 @@ pub struct InfraUpsertNodeRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TopologyNodeRecord {
     pub canonical_key: String,
     pub layer: String,
@@ -100,7 +100,7 @@ pub struct TopologyLinkRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TopologyLinkResult {
     pub source_key: String,
     pub relation: String,
@@ -124,7 +124,7 @@ pub struct InfraDeleteNodeRequest {
     pub force: Option<bool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DeleteNodeResult {
     pub deleted_key: String,
     pub forced: bool,
