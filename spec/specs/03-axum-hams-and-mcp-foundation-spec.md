@@ -1,6 +1,6 @@
 # Spec 03: Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [MCP HTTP Interface PRD](../prds/mcp-http-interface-prd.md)
 * [Backend Foundations](../architecture/backend-foundations.md)

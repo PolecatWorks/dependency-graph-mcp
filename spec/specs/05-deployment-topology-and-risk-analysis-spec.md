@@ -1,6 +1,6 @@
 # Spec 05: Deployment Topology Graph & Common-Mode Failure Risk Analysis
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Deployment & Infrastructure Topology Graph PRD](../prds/deployment-topology-graph-prd.md)
 * [Enterprise Data & Event Dependency Graph PRD](../prds/enterprise-data-flow-dependency-graph-prd.md)

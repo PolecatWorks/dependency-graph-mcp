@@ -1,0 +1,35 @@
+kind: Deploy
+type: kubernetes
+name: robot-test-runner
+dependencies:
+  - deploy.dependency-graph-mcp
+spec:
+  manifests:
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: robot-test-runner
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: robot-test-runner
+        template:
+          metadata:
+            labels:
+              app: robot-test-runner
+          spec:
+            containers:
+              - name: runner
+                image: python:3.12-slim
+                command: ["sleep", "infinity"]
+
+---
+kind: Test
+type: exec
+name: integration-all
+dependencies:
+  - deploy.robot-test-runner
+  - deploy.dependency-graph-mcp
+spec:
+  command: ["./run-tests.sh"]

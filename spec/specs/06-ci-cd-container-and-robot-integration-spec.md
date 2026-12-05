@@ -1,6 +1,6 @@
 # Spec 06: Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [CI/CD, Multi-Arch Docker Publish & Ephemeral K8s Integration Testing](../architecture/ci-cd-container-integration.md)
 * [Backend Foundations](../architecture/backend-foundations.md)

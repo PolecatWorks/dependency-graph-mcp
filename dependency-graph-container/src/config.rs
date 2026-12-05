@@ -194,10 +194,16 @@ logging:
 
         let mut cfg = AppConfig::load(file.path(), None).unwrap();
         cfg.api_prefix = "api/v1".to_string();
-        assert!(matches!(cfg.validate(), Err(ConfigError::InvalidApiPrefix(_))));
+        assert!(matches!(
+            cfg.validate(),
+            Err(ConfigError::InvalidApiPrefix(_))
+        ));
 
         cfg.api_prefix = "/api/v1/".to_string();
-        assert!(matches!(cfg.validate(), Err(ConfigError::InvalidApiPrefix(_))));
+        assert!(matches!(
+            cfg.validate(),
+            Err(ConfigError::InvalidApiPrefix(_))
+        ));
     }
 
     #[test]

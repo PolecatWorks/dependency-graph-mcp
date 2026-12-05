@@ -2,5 +2,8 @@ target/
 **/target/
 .DS_Store
 integration-tests/reports/
+integration-tests/.venv/
+__pycache__/
+*.pyc
 robot-results/
 *.log

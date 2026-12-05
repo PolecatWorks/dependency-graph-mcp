@@ -1,0 +1,6 @@
+apiVersion: v2
+name: dependency-graph-mcp
+description: Dependency Graph MCP HTTP JSON-RPC 2.0 service for software, infrastructure, and enterprise data/event graphs
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
