@@ -2,7 +2,7 @@
 
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
-- **Last Updated**: `2026-11-30`
+- **Last Updated**: `2026-12-05`
 - **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md), [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md)
 
@@ -13,9 +13,9 @@
 
 ## 1. Problem Statement & Why Now
 
-Manually maintaining a rich dependency and infrastructure graph through rigid forms or raw SQL is tedious and slows adoption. By exposing the dependency graph and common-mode failure analysis capabilities through a standard **Model Context Protocol (MCP) over HTTP** interface, users can connect any MCP-compatible chat interface, IDE assistant, or autonomous agent directly to the service.
+Manually maintaining a rich software, infrastructure, and enterprise data/event dependency graph through rigid forms or raw SQL is tedious and slows adoption. By exposing dependency graph authoring, lineage traversal, and common-mode failure analysis capabilities through a standard **Model Context Protocol (MCP) over HTTP** interface, users can connect any MCP-compatible chat interface, IDE assistant, or autonomous agent directly to the service.
 
-Through natural-language conversation, a user can describe an application, paste a dependency list or architecture summary, incrementally refine deployment topologies (pods, hosts, clusters, zones, regions, cloud providers, networks, WAFs, firewalls, load balancers, DNS), and immediately ask complex commonality and failure-risk questions grounded in deterministic graph queries.
+Through natural-language conversation, a user can describe an application, paste a dependency list or architecture summary, capture multi-step enterprise data and event pipelines (batch exports, SFTP/object stores, ingest/split jobs, API-driven enrichment steps, streams, transforms, aggregations, joins, timed schedules, and triggered actions), incrementally refine deployment topologies (pods, hosts, clusters, zones, regions, cloud providers, networks, WAFs, firewalls, load balancers, DNS), and immediately ask complex lineage, commonality, and failure-risk questions grounded in deterministic graph queries.
 
 ---
 
@@ -23,8 +23,8 @@ Through natural-language conversation, a user can describe an application, paste
 
 | Persona | Goal / Job-to-be-Done | Role / Permission Boundary |
 | :--- | :--- | :--- |
-| **Chat Interface User (Engineer / Architect)** | Populate applications, versions, dependencies, and infrastructure topologies conversationally and ask common-mode failure questions. | Interacts via MCP-connected chat client. |
-| **Autonomous AI Agent / IDE Assistant** | Discover available tools, inspect input schemas, populate graph state from repositories/manifests, and run risk checks. | Standard MCP HTTP JSON-RPC 2.0 client. |
+| **Chat Interface User (Engineer / Architect)** | Populate applications, versions, dependencies, enterprise data/event pipelines, and infrastructure topologies conversationally and ask lineage and common-mode failure questions. | Interacts via MCP-connected chat client. |
+| **Autonomous AI Agent / IDE Assistant** | Discover available tools, inspect input schemas, populate graph state from repositories/manifests/pipeline specs, and run lineage and risk checks. | Standard MCP HTTP JSON-RPC 2.0 client. |
 | **Platform Operator** | Deploy the MCP server behind Kubernetes/Istio ingress with standard health probes, observability, and configurable API prefix. | Operates service & monitors health/metrics. |
 
 ---
@@ -36,34 +36,35 @@ sequenceDiagram
     actor User as Engineer in Chat UI
     participant Chat as Chat Interface / AI Client
     participant MCP as Dependency Graph MCP Server
-    participant DB as PostgreSQL Graph Store
+    participant DB as Persistent Graph Store
 
     Chat->>MCP: Initialize handshake & discover available tools
     MCP-->>Chat: Server info, instructions & tool catalog with schemas
 
-    User->>Chat: "Add payments-api v1.4.0 with openssl 3.0.12, deployed on prod-k8s-eu behind cloudflare-waf and aws-alb-eu"
-    Chat->>MCP: Invoke application/dependency & deployment topology tools
-    MCP->>DB: Persist normalized nodes, versions & directed edges
+    User->>Chat: "Model nightly billing & sales exports to SFTP/S3, ingest+split to Kafka, enrich via Customer & FX APIs, join into revenue report, and trigger GL posting"
+    Chat->>MCP: Invoke composite pipeline registration & cross-layer bridge tools
+    MCP->>DB: Persist normalized data assets, platforms, called APIs, jobs, events & links transactionally
     DB-->>MCP: Committed graph state
     MCP-->>Chat: Structured confirmation
-    Chat-->>User: Confirms payments-api v1.4.0 and topology are recorded
+    Chat-->>User: Confirms enterprise data, enrichment & event pipeline is recorded
 
-    User->>Chat: "What common-mode failure risks exist between payments-api and checkout-api?"
-    Chat->>MCP: Invoke commonality & common-mode failure analysis tools
-    MCP->>DB: Traverse software & infrastructure graph
-    DB-->>MCP: Shared nodes, SPOFs & provenance paths
-    MCP-->>Chat: Structured risk report with path evidence
-    Chat-->>User: Explains shared WAF, DNS, and library risks with recommendations
+    User->>Chat: "What breaks if sftp-partner-eu, customer-master-api, or airflow-prod goes down?"
+    Chat->>MCP: Invoke blast-radius & common-mode failure analysis tools
+    MCP->>DB: Traverse software, infrastructure & data/event graph with AND/OR semantics
+    DB-->>MCP: Impacted apps, reports, streams, actions & provenance paths
+    MCP-->>Chat: Structured impact & risk report with path evidence
+    Chat-->>User: Explains total-outage vs degraded impact across domains with recommendations
 ```
 
 ### Key Capabilities
 - **Standard MCP over HTTP Lifecycle**: Support stateless HTTP JSON-RPC 2.0 handshakes (`initialize`, `notifications/initialized`, `ping`), dynamic tool discovery (`tools/list`) with self-describing input schemas, and structured tool execution (`tools/call`).
 - **Connectivity Smoke Test**: Provide a lightweight baseline greeting/echo tool so chat clients and integration suites can verify end-to-end MCP connectivity before mutating graph state.
-- **Conversational Graph Population Tools**: Expose ergonomic, self-describing MCP tools for registering and managing:
-  - Applications, application versions, and versioned software/service dependencies (BREAD + bulk registration).
+- **Conversational Graph Population Tools (Atomic & Composite)**: Expose ergonomic, self-describing MCP tools for registering and managing:
+  - Applications, application versions, and versioned software/service dependencies (atomic BREAD + bulk registration).
   - Deployments and infrastructure topology components (pods, hosts, clusters, zones, regions, cloud providers, networks, WAFs, filters, firewalls, load balancers, DNS, etc.) and their directed relationships.
-- **Conversational Exploration & Risk Analysis Tools**: Expose structured MCP tools for browsing/searching graph entities, inspecting upstream/downstream neighborhoods, finding shared dependencies across applications, simulating component failure blast radius, and ranking common-mode failure / SPOF risks.
-- **Clear Agent Instructions & Self-Describing Schemas**: Return concise server instructions and strict parameter schemas during discovery so LLM-backed chat clients reliably pick the right tools and supply valid inputs without guesswork.
+  - Enterprise data assets, storage/streaming/orchestration platforms, callable internal/external APIs, processing/enrichment/action steps, schedules, and events — offering **both atomic curation tools** for incremental edits **and a composite transactional pipeline registration tool** so chat agents can record multi-step batch, streaming, API-enrichment, and event-triggered flows in a single call.
+- **Conversational Exploration, Lineage & Risk Analysis Tools**: Expose structured MCP tools for browsing/searching graph entities (filtered by layer, kind, domain, or environment), tracing end-to-end provenance sources and dependent blast radius, finding shared dependencies across apps or pipelines, simulating component/platform/job failure blast radius, and ranking common-mode failure / SPOF risks.
+- **Clear Agent Instructions & Self-Describing Schemas**: Return concise server instructions (including natural relation polarity and criticality conventions) and strict parameter schemas during discovery so LLM-backed chat clients reliably pick the right tools and supply valid inputs without guesswork.
 
 ---
 
@@ -72,7 +73,7 @@ sequenceDiagram
 ### Behavioral Invariants
 - **Stateless HTTP Transport**: Each MCP HTTP request is self-contained without requiring sticky server-side SSE sessions, enabling clean horizontal scaling and simple integration behind Kubernetes/Istio gateways.
 - **Protocol vs. Tool Error Separation**: Malformed JSON-RPC requests or unknown methods return standard JSON-RPC protocol errors, whereas domain/validation/not-found failures during tool execution return structured MCP tool error responses with actionable messages so the chat model can self-correct.
-- **Deterministic Tool Outputs**: Every tool returns structured, predictable payloads grounded directly in PostgreSQL state so chat interfaces can cite exact entity IDs, versions, and dependency paths.
+- **Deterministic Tool Outputs**: Every tool returns structured, predictable payloads grounded directly in persisted graph state so chat interfaces can cite exact entity IDs, versions, domains, criticality classifications, and provenance paths.
 - **Observability Without Noise**: All MCP invocations emit structured trace metadata (method, tool name, latency, outcome) for debugging and operations without leaking sensitive credentials.
 
 ### Edge, Failure & Degraded States
@@ -92,7 +93,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | **MCP Protocol Compliance** | 100% pass on handshake, discovery, ping, tool call, and error-envelope tests | Automated unit & Robot Framework integration suites |
 | **Schema Clarity** | Every registered tool exposes a valid, complete Draft-07 JSON Schema | Automated schema validation tests |
-| **End-to-End Chat Usability** | A chat client can populate a multi-app software + infrastructure topology and run a common-mode failure query exclusively via MCP tools | End-to-end Robot Framework journey suite |
+| **End-to-End Chat Usability** | A chat client can populate a multi-app software + infrastructure + enterprise data/event pipeline topology and run lineage and common-mode failure queries exclusively via MCP tools | End-to-end Robot Framework journey suite |
 
 ---
 
@@ -108,7 +109,7 @@ sequenceDiagram
 
 ## 7. Risks, Trade-offs & Open Questions
 
-- **Risks & Mitigations**: Overly granular tools can force chat agents into dozens of round-trips to populate one application's dependencies or deployment stack. Mitigation: provide both atomic BREAD tools *and* ergonomic composite/bulk tools (e.g., register an application version with its full dependency list in one call).
+- **Risks & Mitigations**: Overly granular tools can force chat agents into dozens of round-trips to populate an application's dependencies, deployment stack, or multi-step enterprise data pipeline. Mitigation: provide both atomic BREAD tools *and* ergonomic composite/bulk transactional tools (e.g., registering an application version with its dependencies or registering a multi-step data & event pipeline in one call).
 - **Key Trade-offs**: Stateless HTTP POST JSON-RPC 2.0 vs. streaming SSE transport. Stateless HTTP POST matches `PolecatWorks/Graphrag` and simplifies Kubernetes/Istio deployment while remaining compatible with modern MCP HTTP clients.
 - **Open Questions**:
   - [x] ~~Should authentication (e.g., Keycloak JWKS bearer token verification matching `PolecatWorks/Graphrag`) be included in the initial release?~~ **Resolved**: No — local execution without Keycloak/user auth; only startup-configured env/secrets (e.g. DB credentials) are needed.
@@ -121,6 +122,7 @@ sequenceDiagram
 | Dependency / Consumer | Direction | Canonical Contract |
 | :--- | :--- | :--- |
 | **MCP Chat Clients / IDE Agents** | Upstream consumer | Standard MCP HTTP JSON-RPC 2.0 (`2024-11-05`) |
+| **Enterprise Data & Event Dependency Graph** | Downstream domain | [Enterprise Data & Event Dependency Graph PRD](./enterprise-data-flow-dependency-graph-prd.md) |
 | **Backend Foundations & Deployment** | Platform chassis | [Backend Foundations](../architecture/backend-foundations.md) |
 | **CI/CD & Container Integration** | Delivery pipeline | [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md) |
 

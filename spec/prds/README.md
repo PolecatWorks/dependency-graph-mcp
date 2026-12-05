@@ -8,6 +8,7 @@ This directory contains the foundational Product Requirements Documents that des
 
 * [Application & Version Dependency Graph](./application-dependency-graph-prd.md) (`draft`)
 * [Deployment & Infrastructure Topology Graph](./deployment-topology-graph-prd.md) (`draft`)
+* [Enterprise Data & Event Dependency Graph](./enterprise-data-flow-dependency-graph-prd.md) (`draft`)
 * [Commonality & Common-Mode Failure Risk Analysis](./common-mode-failure-analysis-prd.md) (`draft`)
 * [MCP HTTP Interface](./mcp-http-interface-prd.md) (`draft`)
 
