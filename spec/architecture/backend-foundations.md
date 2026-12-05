@@ -22,11 +22,11 @@ flowchart TD
 
         subgraph Core["Application Core (Tokio + Axum :8080)"]
             Routes["Axum Router (src/routes.rs)\n(${api_prefix}/mcp, /mcp, /api/v1/mcp, /hello)"]
-            McpRpc["JSON-RPC 2.0 Dispatcher\n(src/mcp/rpc.rs)"]
-            McpServer["DependencyGraphMcpServer\n(rmcp #[tool_router], src/mcp/server.rs)"]
+            HttpTransport["rmcp StreamableHttpService\n(Stateless NeverSessionManager, json_response: true)"]
+            McpServer["DependencyGraphMcpServer\n(rmcp ServerHandler + #[tool_router] + #[prompt_router] + resources)"]
             GraphMod["Graph Store & Repository\n(src/graph/)"]
             AnalysisMod["Common-Mode Risk & Blast-Radius\n(src/analysis/)"]
-            State["AppState (src/state.rs)\n(PgPool, AppConfig, GraphService, McpServer)"]
+            State["AppState (src/state.rs)\n(PgPool, AppConfig, DependencyGraphMcpServer)"]
         end
 
         HaMS["HaMS Sidecar (:8079)\n(src/hams_tools.rs)"]
@@ -36,11 +36,11 @@ flowchart TD
 
     CLI --> ConfigLoader
     ConfigLoader -->|Validated AppConfig| State
-    Chat -->|HTTP POST JSON-RPC 2.0| Routes
+    Chat -->|MCP Streamable HTTP| Routes
     Robot -->|HTTP + Probes| Routes
     Robot -->|Probes & Metrics| HaMS
-    Routes --> McpRpc
-    McpRpc --> McpServer
+    Routes --> HttpTransport
+    HttpTransport --> McpServer
     McpServer --> GraphMod
     McpServer --> AnalysisMod
     GraphMod <-->|SQLx| PG
@@ -68,14 +68,15 @@ dependency-graph-container/
     ├── db.rs              # DatabaseConfig, DatabaseUrlConfig, DatabaseError, init_db & migrations
     ├── logging.rs         # LoggingConfig, LoggingError, tracing-subscriber EnvFilter
     ├── hams_tools.rs      # HamsHarness, HamsError (:8079 liveness/readiness/metrics/shutdown)
-    ├── state.rs           # AppState (PgPool, Arc<AppConfig>, GraphService, Arc<McpServer>)
-    ├── routes.rs          # Axum router with configurable api_prefix & tower-http TraceLayer
-    ├── graph/             # Software dependency & deployment topology graph models + SQLx queries
-    ├── analysis/          # Commonality, blast-radius, SPOF & common-mode failure risk engine
+    ├── state.rs           # AppState (PgPool, Arc<AppConfig>, DependencyGraphMcpServer)
+    ├── routes.rs          # Axum router mounting rmcp StreamableHttpService with api_prefix & TraceLayer
+    ├── graph/             # Software, topology, and enterprise data/event graph models + SQLx queries
+    ├── analysis/          # Lineage, commonality, blast-radius, and SPOF risk engine
     └── mcp/
-        ├── mod.rs         # McpConfig, McpError
-        ├── rpc.rs         # Stateless HTTP JSON-RPC 2.0 dispatcher
-        └── server.rs      # rmcp #[tool_router] + #[tool] handlers + schemars Draft-07 schemas
+        ├── mod.rs         # McpConfig (incl. allowed_hosts), McpError, McpToolError
+        ├── server.rs      # rmcp ServerHandler, #[tool_router]/#[tool_handler], typed Json<T> tools
+        ├── prompts.rs     # rmcp #[prompt_router]/#[prompt] handlers with typed Parameters<T>
+        └── resources.rs   # Native rmcp::model::{Resource, ReadResourceResult, ResourceContents}
 ```
 
 ---
@@ -110,14 +111,14 @@ classDiagram
     }
     class McpError {
         <<enumeration>>
-        InvalidApiPrefix
         EmptyServerName
         EmptyInstructions
-        ToolNotFound(String)
-        InvalidArguments(String)
+        EmptyAllowedHosts
+        InvalidAllowedHost(String)
         EmptyGreetingName
         Graph(GraphError)
         Analysis(AnalysisError)
+        Database(sqlx::Error)
         Serialization(serde_json::Error)
     }
     class DatabaseError {
@@ -138,12 +139,18 @@ classDiagram
 - Runs embedded `sqlx::migrate!("./migrations")` automatically during startup before marking readiness.
 - Graph traversal (transitive dependencies, upstream blast radius, shared commonalities, SPOF detection) leverages PostgreSQL recursive CTEs (`WITH RECURSIVE`) with explicit cycle detection (`CYCLE` / visited-path arrays) and depth bounds, combined with Rust-side analysis for risk ranking and provenance path formatting.
 
-### 4. Axum Web Service & MCP HTTP JSON-RPC 2.0 (`src/routes.rs`, `src/mcp/`)
-- **Minimal HTTP Surface Area**: Primary Axum routes are intentionally kept minimal — only `GET /hello` and `POST .../mcp` (no separate REST CRUD/BREAD endpoints), with health/metrics isolated on HaMS `:8079`.
+### 4. Axum Web Service & Native `rmcp` Streamable HTTP Transport (`src/routes.rs`, `src/mcp/`)
+- **Minimal HTTP Surface Area**: Primary Axum routes are intentionally kept minimal — only `GET /hello` and the mounted MCP Streamable HTTP endpoints (`.../mcp`), with health/metrics isolated on HaMS `:8079`.
 - **Zero-Rewrite Istio Prefix Nesting**: Mounts routes under `config.api_prefix` (`/api/dependency-graph/v1/hello`, `/api/dependency-graph/v1/mcp`) plus root-level compatibility aliases (`/hello`, `/mcp`, `/api/v1/mcp`).
-- **`rmcp` + `schemars` Tool Router**: Uses `rmcp` (`#[tool_router]`, `#[tool]`, `Parameters<T>`) and `schemars::JsonSchema` to auto-generate Draft-07 JSON Schemas for `tools/list`.
-- **Stateless JSON-RPC 2.0 Transport**: Handles `initialize`, `notifications/initialized` (`204 No Content`), `ping`, `tools/list`, and `tools/call` over standard `POST` with `application/json`.
-- **Observability**: Wraps the router in `tower_http::trace::TraceLayer` and instruments `handle_json_rpc` and `call_tool` with `tracing` spans.
+- **Native `rmcp::ServerHandler` + Macro Routers**:
+  - `DependencyGraphMcpServer` implements `rmcp::ServerHandler` using stacked `#[tool_handler]` and `#[prompt_handler]` macros.
+  - All 21 tools are dispatched directly through `#[tool_router]` with `Parameters<T>`, `ToolAnnotations`, and strongly-typed `rmcp::Json<T>` outputs (auto-generating both `inputSchema` and `outputSchema` plus `structuredContent` and text `content`), mapping domain/validation errors cleanly to `CallToolResult::error` (`isError: true`) via `McpToolError`.
+  - All 4 workflow prompts use `#[prompt_router]` + `#[prompt]` with strongly-typed `Parameters<T>` argument structs and native `rmcp::model::{Prompt, GetPromptResult, PromptMessage}`.
+  - All 4 reference and live-summary resources use native `rmcp::model::{Resource, ListResourcesResult, ReadResourceResult, ResourceContents}` in `ServerHandler::list_resources` / `read_resource`.
+- **Native Stateless `StreamableHttpService`**:
+  - Mounts `rmcp::transport::streamable_http_server::StreamableHttpService` directly as an Axum Tower service using `NeverSessionManager`, `legacy_session_mode: false`, `json_response: true`, `allowed_hosts` from `McpConfig` (DNS-rebinding protection covering local and Kubernetes service hostnames), and the HaMS `CancellationToken` for graceful shutdown.
+  - Handles full MCP protocol negotiation (`2024-11-05` through `2026-07-28`), `server/discover`, `initialize`, `notifications/initialized` (`202 Accepted`), `ping`, `tools/*`, `prompts/*`, and `resources/*` without bespoke JSON-RPC parsing code.
+- **Observability**: Wraps the router in `tower_http::trace::TraceLayer` and emits structured `tracing` events across MCP lifecycle and tool/resource execution.
 
 ### 5. Health Monitoring Sidecar (`src/hams_tools.rs`)
 - Runs the `hams` crate on a dedicated port (`:8079` by default) exposing `/hams/alive`, `/hams/ready`, `/hams/startup`, `/hams/version`, `/hams/metrics` (Prometheus), and `/hams/shutdown`.

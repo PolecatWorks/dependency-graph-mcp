@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-12-05`
-- **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md)
+- **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md), [08-mcp-prompts-and-resources-spec.md](../specs/08-mcp-prompts-and-resources-spec.md), [09-rmcp-native-server-and-transport-spec.md](../specs/09-rmcp-native-server-and-transport-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md), [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md)
 
 > [!NOTE]
@@ -83,7 +83,7 @@ sequenceDiagram
 | Scenario | Expected User / Caller Experience |
 | :--- | :--- |
 | **Malformed JSON-RPC Request** | Return standard JSON-RPC invalid-request / invalid-params error with descriptive message. |
-| **Unknown Tool Name** | Return a structured MCP tool error indicating the tool is not registered so the client can re-check `tools/list`. |
+| **Unknown Tool Name** | Return a standard JSON-RPC invalid-params error indicating the tool is not registered so the client can re-check `tools/list`. |
 | **Invalid Tool Arguments** | Return a structured MCP tool error identifying the invalid or missing field so the chat agent can prompt the user or retry cleanly. |
 | **Unknown Prompt or Missing Prompt Argument** | Return a standard JSON-RPC invalid-params error identifying the unknown prompt name or missing required argument so the client can re-check `prompts/list`. |
 | **Unknown Resource URI** | Return a standard JSON-RPC error indicating the resource URI was not found so the client can inspect `resources/list`. |
@@ -97,7 +97,7 @@ sequenceDiagram
 | Metric / Benchmark | Target | How Measured |
 | :--- | :--- | :--- |
 | **MCP Protocol Compliance** | 100% pass on handshake, discovery (`tools`, `prompts`, `resources`), ping, tool call, prompt rendering, resource reads, and error-envelope tests | Automated unit & Robot Framework integration suites |
-| **Schema Clarity** | Every registered tool exposes a valid, complete Draft-07 JSON Schema | Automated schema validation tests |
+| **Schema Clarity** | Every registered tool exposes valid, complete input and structured output JSON Schemas | Automated schema validation tests |
 | **End-to-End Chat Usability** | A chat client can discover server prompts/resources, populate a multi-app software + infrastructure + enterprise data/event pipeline topology, and run lineage and common-mode failure queries exclusively via MCP | End-to-end Robot Framework journey suite |
 
 ---
@@ -107,15 +107,15 @@ sequenceDiagram
 - Building a custom web chat frontend inside this repository (this service provides the MCP HTTP server that external chat interfaces and IDE agents connect to).
 - Embedding an internal LLM inference client inside the dependency graph service (reasoning and conversational UX live in the connected MCP chat client).
 - Keycloak, OIDC, or per-user HTTP authentication (the service runs locally without user auth; any credentials such as database access are supplied at startup via environment variables or secrets files).
-- Separate REST BREAD endpoints alongside MCP (HTTP surface area stays strictly minimal: connectivity check `/hello`, MCP HTTP JSON-RPC 2.0, and HaMS health/metrics sidecar).
-- WebSocket or stdio-only MCP transports in the initial release (HTTP JSON-RPC 2.0 is the primary transport).
+- Separate REST BREAD endpoints alongside MCP (HTTP surface area stays strictly minimal: connectivity check `/hello`, MCP Streamable HTTP, and HaMS health/metrics sidecar).
+- WebSocket or stdio-only MCP transports in the initial release (stateless MCP Streamable HTTP is the primary transport).
 
 ---
 
 ## 7. Risks, Trade-offs & Open Questions
 
 - **Risks & Mitigations**: Overly granular tools can force chat agents into dozens of round-trips to populate an application's dependencies, deployment stack, or multi-step enterprise data pipeline. Mitigation: provide both atomic BREAD tools *and* ergonomic composite/bulk transactional tools (e.g., registering an application version with its dependencies or registering a multi-step data & event pipeline in one call).
-- **Key Trade-offs**: Stateless HTTP POST JSON-RPC 2.0 vs. streaming SSE transport. Stateless HTTP POST matches `PolecatWorks/Graphrag` and simplifies Kubernetes/Istio deployment while remaining compatible with modern MCP HTTP clients.
+- **Key Trade-offs**: Stateless MCP Streamable HTTP (preferring direct JSON responses without server-side session state) vs. stateful persistent SSE sessions. Stateless Streamable HTTP simplifies Kubernetes/Istio horizontal scaling while remaining 100% compliant with modern MCP HTTP clients.
 - **Open Questions**:
   - [x] ~~Should authentication (e.g., Keycloak JWKS bearer token verification matching `PolecatWorks/Graphrag`) be included in the initial release?~~ **Resolved**: No — local execution without Keycloak/user auth; only startup-configured env/secrets (e.g. DB credentials) are needed.
   - [x] ~~Should REST read/admin endpoints be exposed alongside MCP (for debugging/UI), or should HTTP surface area stay strictly minimal (`/hello`, `/mcp`, and HaMS probes)?~~ **Resolved**: Keep HTTP surface strictly minimal — `/hello`, MCP, and HaMS probes only.
@@ -126,7 +126,7 @@ sequenceDiagram
 
 | Dependency / Consumer | Direction | Canonical Contract |
 | :--- | :--- | :--- |
-| **MCP Chat Clients / IDE Agents** | Upstream consumer | Standard MCP HTTP JSON-RPC 2.0 (`2024-11-05`) |
+| **MCP Chat Clients / IDE Agents** | Upstream consumer | Standard MCP Streamable HTTP (stateless JSON response mode; negotiates `2024-11-05` through `2026-07-28`) |
 | **Enterprise Data & Event Dependency Graph** | Downstream domain | [Enterprise Data & Event Dependency Graph PRD](./enterprise-data-flow-dependency-graph-prd.md) |
 | **Backend Foundations & Deployment** | Platform chassis | [Backend Foundations](../architecture/backend-foundations.md) |
 | **CI/CD & Container Integration** | Delivery pipeline | [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md) |
