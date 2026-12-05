@@ -216,6 +216,28 @@ The MCP server exposes 21 structured tools (defined across [Spec 03](./spec/spec
 | `analyze_blast_radius` | Simulates failure of one or more nodes across any layer and classifies each impacted entity as `total_outage` vs. `degraded` using AND/OR/optional semantics while isolating `on_failure` handlers. | • *"What breaks if `external/fx-rates-api`, `crm/customer-master-api`, or `openssl` 3.0.12 fails — what suffers total outage vs. degraded mode?"*<br>• *"What is the blast radius if `sftp-partner-eu` or `egress-fw-1` goes down?"* |
 | `analyze_spof_risks` | Ranks top single points of failure (SPOFs) and concentration risks across software, infrastructure, and enterprise data/event layers, including coverage indicators. | • *"Rank our top single points of failure across production apps and data pipelines, and flag unbridged platforms."* |
 
+### MCP Prompts & Reference Resources
+
+Alongside the 21 model-controlled tools (all read, browse, and analysis operations stay as tools so LLMs can pass structured filters and chain queries autonomously), the MCP server advertises and serves guided **Prompts** (`prompts/list`, `prompts/get`) and read-only **Resources** (`resources/list`, `resources/read`) defined in [Spec 08](./spec/specs/08-mcp-prompts-and-resources-spec.md):
+
+#### Guided Prompts (`prompts/list`, `prompts/get`)
+
+| Prompt | Arguments | Purpose |
+| :--- | :--- | :--- |
+| `model_enterprise_pipeline` | `domain` (opt), `environment` (opt) | Guides modeling of multi-step batch/stream/API-enrichment/event pipelines and atomic registration via `dataflow_register_pipeline`. |
+| `investigate_outage_blast_radius` | `failed_component` (req), `environment` (opt) | Guides resolving a failed component, running `analyze_blast_radius` & `analyze_lineage`, separating `total_outage` vs. `degraded`, and highlighting `activated_failure_handlers`. |
+| `audit_spof_and_common_mode_risks` | `environment` (opt), `domain` (opt), `targets` (opt) | Guides ranking cross-layer SPOFs, inspecting shared provenance, and surfacing unmodeled coverage gaps. |
+| `register_application_and_topology` | `app_name` (req), `app_version` (opt), `environment` (opt) | Guides registering versioned dependencies and linking deployments to shared infrastructure nodes. |
+
+#### Reference & Summary Resources (`resources/list`, `resources/read`)
+
+| URI | MIME Type | Purpose |
+| :--- | :--- | :--- |
+| `depgraph://docs/modeling-guide` | `text/markdown` | Concise modeling guide (6 layers, canonical keys, natural relation polarity, AND/OR/`on_failure` rules, API enrichment). |
+| `depgraph://docs/taxonomy` | `application/json` | Authoritative taxonomy generated directly from the server's canonical layer, node-kind, relation, and polarity constants. |
+| `depgraph://docs/examples/enterprise-pipeline` | `application/json` | Schema-validated worked JSON payload for `dataflow_register_pipeline`. |
+| `depgraph://graph/summary` | `application/json` | Live PostgreSQL inventory snapshot (node/edge totals, counts by layer/domain/environment, registered apps). |
+
 ### Health Monitoring Sidecar (HaMS) API (`:8079`)
 
 The embedded HaMS sidecar listens on `127.0.0.1:8079` by default (`hams.address` in `config.yaml`) and exposes probes and metrics independently of the primary API:

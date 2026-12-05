@@ -1,3 +1,4 @@
+use crate::mcp::{McpError, prompts, resources};
 use crate::state::AppState;
 use axum::{
     Json,
@@ -5,7 +6,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::time::Instant;
 use tracing::{debug, warn};
 
@@ -66,7 +67,9 @@ pub async fn handle_json_rpc(
                 json!({
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {
-                        "tools": {}
+                        "tools": {},
+                        "prompts": {},
+                        "resources": {}
                     },
                     "serverInfo": {
                         "name": state.config.mcp.server_name,
@@ -151,6 +154,126 @@ pub async fn handle_json_rpc(
                             "content": [{ "type": "text", "text": format!("Error: {err}") }],
                             "isError": true,
                         }),
+                    )
+                }
+            }
+        }
+        "prompts/list" => {
+            let prompt_list = prompts::list_prompts();
+            debug!(
+                method = "prompts/list",
+                prompt_count = prompt_list.len(),
+                elapsed_ms = started.elapsed().as_millis(),
+                "Handled MCP prompts/list"
+            );
+            jsonrpc_ok(id, json!({ "prompts": prompt_list }))
+        }
+        "prompts/get" => {
+            let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
+            let Some(prompt_name) = params.get("name").and_then(Value::as_str) else {
+                warn!("MCP prompts/get missing 'params.name'");
+                return jsonrpc_error(id, -32602, "Invalid params: missing 'params.name'");
+            };
+            let arguments = match params.get("arguments") {
+                None | Some(Value::Null) => Map::new(),
+                Some(Value::Object(map)) => map.clone(),
+                Some(_) => {
+                    return jsonrpc_error(
+                        id,
+                        -32602,
+                        "Invalid params: 'params.arguments' must be an object",
+                    );
+                }
+            };
+
+            match prompts::get_prompt(prompt_name, &arguments) {
+                Ok(rendered) => {
+                    debug!(
+                        method = "prompts/get",
+                        prompt = prompt_name,
+                        outcome = "ok",
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "Handled MCP prompts/get"
+                    );
+                    match serde_json::to_value(rendered) {
+                        Ok(val) => jsonrpc_ok(id, val),
+                        Err(err) => {
+                            jsonrpc_error(id, -32603, format!("Serialization error: {err}"))
+                        }
+                    }
+                }
+                Err(err) => {
+                    warn!(
+                        method = "prompts/get",
+                        prompt = prompt_name,
+                        error = %err,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "MCP prompts/get error"
+                    );
+                    jsonrpc_error(id, -32602, err.to_string())
+                }
+            }
+        }
+        "resources/list" => {
+            let resource_list = resources::list_resources();
+            debug!(
+                method = "resources/list",
+                resource_count = resource_list.len(),
+                elapsed_ms = started.elapsed().as_millis(),
+                "Handled MCP resources/list"
+            );
+            jsonrpc_ok(id, json!({ "resources": resource_list }))
+        }
+        "resources/read" => {
+            let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
+            let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+                warn!("MCP resources/read missing 'params.uri'");
+                return jsonrpc_error(id, -32602, "Invalid params: missing 'params.uri'");
+            };
+
+            match resources::read_resource(&state.pool, uri).await {
+                Ok(result) => {
+                    debug!(
+                        method = "resources/read",
+                        uri,
+                        outcome = "ok",
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "Handled MCP resources/read"
+                    );
+                    match serde_json::to_value(result) {
+                        Ok(val) => jsonrpc_ok(id, val),
+                        Err(err) => {
+                            jsonrpc_error(id, -32603, format!("Serialization error: {err}"))
+                        }
+                    }
+                }
+                Err(McpError::ResourceNotFound(missing)) => {
+                    warn!(
+                        method = "resources/read",
+                        uri = missing,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "MCP resource not found"
+                    );
+                    jsonrpc_error(
+                        id,
+                        -32002,
+                        format!(
+                            "Resource not found: '{missing}'. Call resources/list to inspect available URIs."
+                        ),
+                    )
+                }
+                Err(err) => {
+                    warn!(
+                        method = "resources/read",
+                        uri,
+                        error = %err,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "MCP resources/read internal error"
+                    );
+                    jsonrpc_error(
+                        id,
+                        -32603,
+                        format!("Internal error reading resource: {err}"),
                     )
                 }
             }

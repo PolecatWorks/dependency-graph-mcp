@@ -1,6 +1,6 @@
 # Spec 08: MCP Prompts & Reference/Summary Resources
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [MCP HTTP Interface PRD](../prds/mcp-http-interface-prd.md)
 * [Enterprise Data & Event Dependency Graph PRD](../prds/enterprise-data-flow-dependency-graph-prd.md)
