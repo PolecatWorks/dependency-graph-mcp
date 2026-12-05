@@ -220,4 +220,128 @@ mod tests {
         .await;
         assert_eq!(body["result"]["isError"], true);
     }
+
+    #[tokio::test]
+    async fn test_mcp_prompts_and_resources_over_http() {
+        let app = test_router().await;
+
+        // initialize advertises tools, prompts, and resources
+        let (status, init) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({"jsonrpc": "2.0", "id": 100, "method": "initialize", "params": {}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(init["result"]["capabilities"]["tools"].is_object());
+        assert!(init["result"]["capabilities"]["prompts"].is_object());
+        assert!(init["result"]["capabilities"]["resources"].is_object());
+
+        // prompts/list
+        let (_, list) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({"jsonrpc": "2.0", "id": 101, "method": "prompts/list", "params": {}}),
+        )
+        .await;
+        assert_eq!(list["result"]["prompts"].as_array().unwrap().len(), 4);
+
+        // prompts/get valid parameterized prompt
+        let (_, rendered) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 102,
+                "method": "prompts/get",
+                "params": {
+                    "name": "investigate_outage_blast_radius",
+                    "arguments": {"failed_component": "sftp-partner-eu", "environment": "prod"}
+                }
+            }),
+        )
+        .await;
+        let prompt_text = rendered["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(prompt_text.contains("sftp-partner-eu"));
+        assert!(prompt_text.contains("analyze_blast_radius"));
+
+        // prompts/get missing required argument -> -32602
+        let (_, missing_arg) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 103,
+                "method": "prompts/get",
+                "params": {"name": "investigate_outage_blast_radius", "arguments": {}}
+            }),
+        )
+        .await;
+        assert_eq!(missing_arg["error"]["code"], -32602);
+
+        // resources/list
+        let (_, res_list) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({"jsonrpc": "2.0", "id": 104, "method": "resources/list", "params": {}}),
+        )
+        .await;
+        assert_eq!(res_list["result"]["resources"].as_array().unwrap().len(), 4);
+
+        // resources/read static taxonomy & live summary
+        let (_, tax_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 105,
+                "method": "resources/read",
+                "params": {"uri": "depgraph://docs/taxonomy"}
+            }),
+        )
+        .await;
+        assert_eq!(
+            tax_resp["result"]["contents"][0]["mimeType"],
+            "application/json"
+        );
+        let tax_val: Value =
+            serde_json::from_str(tax_resp["result"]["contents"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(tax_val["layers"].as_array().unwrap().len(), 6);
+
+        let (_, summary_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 106,
+                "method": "resources/read",
+                "params": {"uri": "depgraph://graph/summary"}
+            }),
+        )
+        .await;
+        let summary_val: Value = serde_json::from_str(
+            summary_resp["result"]["contents"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(summary_val["total_nodes"].is_i64());
+
+        // resources/read unknown URI -> -32002
+        let (_, missing_res) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 107,
+                "method": "resources/read",
+                "params": {"uri": "depgraph://docs/nope"}
+            }),
+        )
+        .await;
+        assert_eq!(missing_res["error"]["code"], -32002);
+    }
 }

@@ -84,3 +84,43 @@ class DependencyGraphApiLibrary:
             return json.loads(text)
         except json.JSONDecodeError:
             return text
+
+    def mcp_list_prompts(self):
+        resp = self.mcp_raw_request(
+            {"jsonrpc": "2.0", "id": self._next_id(), "method": "prompts/list", "params": {}}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()["result"]["prompts"]
+
+    def mcp_get_prompt(self, name, arguments=None):
+        if isinstance(arguments, str):
+            arguments = json.loads(arguments)
+        resp = self.mcp_raw_request(
+            {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "prompts/get",
+                "params": {"name": name, "arguments": arguments or {}},
+            }
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()
+
+    def mcp_list_resources(self):
+        resp = self.mcp_raw_request(
+            {"jsonrpc": "2.0", "id": self._next_id(), "method": "resources/list", "params": {}}
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()["result"]["resources"]
+
+    def mcp_read_resource(self, uri):
+        resp = self.mcp_raw_request(
+            {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "resources/read",
+                "params": {"uri": uri},
+            }
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()

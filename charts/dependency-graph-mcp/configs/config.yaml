@@ -13,6 +13,6 @@ hams:
 mcp:
   enabled: {{ .Values.config.mcpEnabled }}
   server_name: "{{ .Values.config.mcpServerName }}"
-  instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment/infrastructure topologies, and enterprise data, API-enrichment, and event pipelines."
+  instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment/infrastructure topologies, and enterprise data, API-enrichment, and event pipelines for end-to-end lineage and common-mode failure analysis. Express data/event edges naturally (READS, WRITES, CALLS, TRIGGERS, EMITS, STORED_IN, STREAMED_VIA, HOSTED_ON, EXECUTED_BY); criticality defaults to required (AND) unless marked optional or redundant. Inspect prompts/list for guided workflows and resources/list (depgraph://docs/modeling-guide, depgraph://docs/taxonomy, depgraph://docs/examples/enterprise-pipeline, depgraph://graph/summary) for modeling references."
 logging:
   level: "{{ .Values.config.logLevel }}"

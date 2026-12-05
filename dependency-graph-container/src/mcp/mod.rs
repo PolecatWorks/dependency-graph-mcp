@@ -1,3 +1,5 @@
+pub mod prompts;
+pub mod resources;
 pub mod rpc;
 pub mod server;
 
@@ -17,10 +19,18 @@ pub enum McpError {
     InvalidArguments(String),
     #[error("Greeting name cannot be empty")]
     EmptyGreetingName,
+    #[error("Unknown MCP prompt: '{0}'")]
+    PromptNotFound(String),
+    #[error("Missing required argument '{argument}' for prompt '{prompt}'")]
+    MissingPromptArgument { prompt: String, argument: String },
+    #[error("Resource not found: '{0}'")]
+    ResourceNotFound(String),
     #[error(transparent)]
     Graph(#[from] GraphError),
     #[error(transparent)]
     Analysis(#[from] AnalysisError),
+    #[error("Database error: {0}")]
+    Database(#[from] sqlx::Error),
     #[error("JSON serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
 }
@@ -37,7 +47,7 @@ impl Default for McpConfig {
         Self {
             enabled: true,
             server_name: "dependency-graph-mcp".to_string(),
-            instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment topologies, and enterprise data/event pipelines.".to_string(),
+            instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment/infrastructure topologies, and enterprise data, API-enrichment, and event pipelines for end-to-end lineage and common-mode failure analysis. Express data/event edges naturally (READS, WRITES, CALLS, TRIGGERS, EMITS, STORED_IN, STREAMED_VIA, HOSTED_ON, EXECUTED_BY); criticality defaults to required (AND) unless marked optional or redundant. Inspect prompts/list for guided workflows and resources/list (depgraph://docs/modeling-guide, depgraph://docs/taxonomy, depgraph://docs/examples/enterprise-pipeline, depgraph://graph/summary) for full modeling guidance.".to_string(),
         }
     }
 }

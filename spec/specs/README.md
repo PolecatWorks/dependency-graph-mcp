@@ -17,4 +17,4 @@ This directory contains the detailed technical specifications and Test-Driven De
 * [05. Deployment Topology Graph & Cross-Layer Common-Mode Failure / Lineage Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `complete`
 * [07. Enterprise Data, API-Enrichment & Event Pipeline Repository & MCP Tools](./07-enterprise-data-and-event-pipeline-spec.md) - `complete`
 * [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `complete`
-* [08. MCP Prompts & Reference/Summary Resources](./08-mcp-prompts-and-resources-spec.md) - `draft`
+* [08. MCP Prompts & Reference/Summary Resources](./08-mcp-prompts-and-resources-spec.md) - `complete`
