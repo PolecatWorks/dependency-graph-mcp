@@ -26,14 +26,14 @@ pub struct AnalyzeCommonModeRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct TargetProvenance {
     pub target_key: String,
     pub hop_depth: usize,
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SharedCommonModeNode {
     pub canonical_key: String,
     pub layer: String,
@@ -46,7 +46,7 @@ pub struct SharedCommonModeNode {
     pub provenance: Vec<TargetProvenance>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AnalyzeCommonModeResult {
     pub targets_evaluated: Vec<String>,
     pub shared_dependencies: Vec<SharedCommonModeNode>,

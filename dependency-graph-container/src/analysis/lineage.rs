@@ -42,7 +42,7 @@ pub struct AnalyzeLineageRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct LineageNodeEntry {
     pub canonical_key: String,
     pub layer: String,
@@ -54,12 +54,12 @@ pub struct LineageNodeEntry {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 pub struct FeedbackLoop {
     pub cycle_path: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AnalyzeLineageResult {
     pub root_key: String,
     pub dependencies: Vec<LineageNodeEntry>,

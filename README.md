@@ -34,25 +34,25 @@ It allows operators and AI chat interfaces to:
 
 Following the microservice chassis patterns established in [`PolecatWorks/Graphrag`](https://github.com/PolecatWorks/Graphrag), the service runs as a concurrent Rust process exposing two independent HTTP listeners:
 
-1. **Primary Axum Service (`:8080`)**: Serves the stateless HTTP JSON-RPC 2.0 MCP endpoint (built with `rmcp` + `schemars`) and lightweight operational/REST endpoints under a configurable `api_prefix` (default `/api/dependency-graph/v1`) for zero-rewrite Istio `VirtualService` routing.
+1. **Primary Axum Service (`:8080`)**: Mounts `rmcp`'s stateless `StreamableHttpService` (`NeverSessionManager`, `json_response: true`) and `ServerHandler` (`#[tool_router]` + `#[prompt_router]` + native `Resource`s + `schemars` input/output schemas) alongside `/hello` under a configurable `api_prefix` (default `/api/dependency-graph/v1`) for zero-rewrite Istio `VirtualService` routing.
 2. **Health Monitoring Sidecar (`:8079`)**: Powered by the [`hams`](https://github.com/PolecatWorks/hams) crate, serving Kubernetes liveness/readiness/startup probes, Prometheus metrics, version metadata, and graceful shutdown coordination via `CancellationToken`.
 
 ```mermaid
 flowchart LR
-    Chat["AI Chat UI / IDE Agent\n(MCP HTTP Client)"]
+    Chat["AI Chat UI / IDE Agent\n(MCP Streamable HTTP Client)"]
     Robot["Robot Framework\nIntegration Suite"]
 
     subgraph "Dependency Graph MCP Process (Rust)"
         subgraph "Primary Axum API (:8080)"
             Hello["GET /hello"]
             MCP["POST /api/dependency-graph/v1/mcp\n(POST /mcp, POST /api/v1/mcp)"]
-            RPC["JSON-RPC 2.0 Dispatcher\n(src/mcp/rpc.rs)"]
-            ToolRouter["DependencyGraphMcpServer\n(rmcp #[tool_router])"]
+            Transport["rmcp::StreamableHttpService\n(Stateless NeverSessionManager, json_response: true)"]
+            Handler["DependencyGraphMcpServer\n(rmcp ServerHandler + #[tool_router] + #[prompt_router] + resources)"]
         end
 
         subgraph "Domain Engines"
-            GraphEngine["Dependency Graph Store\n(Apps, Versions, Topology)"]
-            RiskEngine["Common-Mode Failure &\nBlast-Radius Analyzer"]
+            GraphEngine["Dependency Graph Store\n(Apps, Topology, Data/Events)"]
+            RiskEngine["Lineage, Common-Mode Failure &\nBlast-Radius Analyzer"]
         end
 
         subgraph "HaMS Sidecar (:8079)"
@@ -63,19 +63,19 @@ flowchart LR
         end
     end
 
-    Postgres[("PostgreSQL\n(Nodes, Versions, Topology,\nDirected Dependency Edges)")]
+    Postgres[("PostgreSQL\n(Unified 6-Layer Property Graph)")]
 
-    Chat -->|"HTTP POST JSON-RPC 2.0"| MCP
+    Chat -->|"MCP Streamable HTTP"| MCP
     Robot --> Hello
     Robot --> MCP
     Robot --> Alive
     Robot --> Ready
     Robot --> Metrics
 
-    MCP --> RPC
-    RPC --> ToolRouter
-    ToolRouter --> GraphEngine
-    ToolRouter --> RiskEngine
+    MCP --> Transport
+    Transport --> Handler
+    Handler --> GraphEngine
+    Handler --> RiskEngine
     GraphEngine --> Postgres
     RiskEngine --> Postgres
 ```
@@ -106,14 +106,15 @@ dependency-graph-mcp/
 │       ├── db.rs                      # DatabaseConfig, DatabaseError, SQLx PgPool & auto-migrations
 │       ├── hams_tools.rs              # HaMS health/metrics sidecar harness (:8079)
 │       ├── logging.rs                 # LoggingConfig & tracing-subscriber EnvFilter setup
-│       ├── state.rs                   # Shared AppState (PgPool, AppConfig, GraphService, McpServer)
-│       ├── routes.rs                  # Axum router with configurable api_prefix & TraceLayer
-│       ├── graph/                     # Application, version & deployment topology graph repository
-│       ├── analysis/                  # Shared dependency, SPOF & common-mode failure risk engine
+│       ├── state.rs                   # Shared AppState (PgPool, AppConfig, DependencyGraphMcpServer, CancellationToken)
+│       ├── routes.rs                  # Axum router mounting rmcp StreamableHttpService with api_prefix & TraceLayer
+│       ├── graph/                     # Software, topology, and enterprise data/event graph repository
+│       ├── analysis/                  # Lineage, commonality, blast-radius, and SPOF risk engine
 │       └── mcp/
-│           ├── mod.rs                 # McpConfig & McpError (thiserror)
-│           ├── rpc.rs                 # Stateless HTTP JSON-RPC 2.0 dispatcher
-│           └── server.rs              # rmcp #[tool_router] tool definitions & schemars schemas
+│           ├── mod.rs                 # McpConfig (incl. allowed_hosts), McpError, McpToolError
+│           ├── server.rs              # rmcp ServerHandler, #[tool_router]/#[tool_handler], typed Json<T> outputs
+│           ├── prompts.rs             # rmcp #[prompt_router]/#[prompt] workflow handlers
+│           └── resources.rs           # Native rmcp::model::{Resource, ReadResourceResult, ResourceContents}
 ├── integration-tests/                 # Robot Framework integration tests & local/in-cluster runners
 └── spec/
     ├── prds/                          # Product Requirements Documents (Why & What)
@@ -133,24 +134,30 @@ By default, the primary Axum service listens on `http://127.0.0.1:8080` and moun
 | Method | Path | Success Status | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/hello` (and `${api_prefix}/hello`) | `200 OK` | Connectivity and routing sanity check. |
-| `POST` | `${api_prefix}/mcp` (and `/mcp`, `/api/v1/mcp`) | `200 OK` / `204 No Content` | Stateless MCP HTTP JSON-RPC 2.0 endpoint supporting `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`. |
+| `POST` | `${api_prefix}/mcp` (and `/mcp`, `/api/v1/mcp`) | `200 OK` / `202 Accepted` | Native `rmcp` stateless Streamable HTTP endpoint supporting protocol negotiation (`2024-11-05`–`2026-07-28`), `initialize`, `notifications/initialized`, `ping`, `tools/*`, `prompts/*`, and `resources/*`. |
 
 #### Example: MCP Handshake & Tool Discovery
 
 ```bash
-# 1. Initialize Handshake
+# 1. Initialize Handshake (Streamable HTTP requires Accept: application/json, text/event-stream)
 curl -X POST http://localhost:8080/api/dependency-graph/v1/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{
     "jsonrpc": "2.0",
     "id": 1,
     "method": "initialize",
-    "params": {}
+    "params": {
+      "protocolVersion": "2025-03-26",
+      "capabilities": {},
+      "clientInfo": { "name": "curl-demo", "version": "0.1.0" }
+    }
   }'
 
-# 2. List Available Tools (auto-generated Draft-07 JSON Schemas)
+# 2. List Available Tools (auto-generated inputSchema, outputSchema, and annotations)
 curl -X POST http://localhost:8080/api/dependency-graph/v1/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{
     "jsonrpc": "2.0",
     "id": 2,

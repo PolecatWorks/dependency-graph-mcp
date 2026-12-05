@@ -106,6 +106,9 @@ mcp:
   enabled: true
   server_name: "dependency-graph-mcp"
   instructions: "Dependency Graph MCP Server"
+  allowed_hosts:
+    - "localhost"
+    - "127.0.0.1"
 logging:
   level: "info"
 "#;
@@ -172,6 +175,9 @@ mcp:
   enabled: true
   server_name: "dependency-graph-mcp"
   instructions: "Dependency Graph MCP Server"
+  allowed_hosts:
+    - "localhost"
+    - "127.0.0.1"
 logging:
   level: "info"
 "#;
