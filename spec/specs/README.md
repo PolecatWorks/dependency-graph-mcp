@@ -14,5 +14,6 @@ This directory contains the detailed technical specifications and Test-Driven De
 * [02. PostgreSQL Database Layer & Property-Graph Schema](./02-database-and-graph-schema-spec.md) - `draft`
 * [03. Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation](./03-axum-hams-and-mcp-foundation-spec.md) - `draft`
 * [04. Application & Crate Dependency Graph Repository & MCP Tools](./04-app-dependency-graph-mcp-tools-spec.md) - `draft`
-* [05. Deployment Topology Graph & Common-Mode Failure Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `draft`
+* [05. Deployment Topology Graph & Cross-Layer Common-Mode Failure / Lineage Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `draft`
+* [07. Enterprise Data, API-Enrichment & Event Pipeline Repository & MCP Tools](./07-enterprise-data-and-event-pipeline-spec.md) - `draft`
 * [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `draft`

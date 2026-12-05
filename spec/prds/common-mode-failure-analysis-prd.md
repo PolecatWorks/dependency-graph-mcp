@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-12-05`
-- **Related Specs**: [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md)
+- **Related Specs**: [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md)
 
 > [!NOTE]
