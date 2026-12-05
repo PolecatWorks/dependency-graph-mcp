@@ -1,0 +1,18 @@
+database:
+  url: "{{ .Values.config.databaseUrl }}"
+  pool_size: {{ .Values.config.databasePoolSize }}
+  timeout_seconds: {{ .Values.config.databaseTimeoutSeconds }}
+api_prefix: "{{ .Values.config.apiPrefix }}"
+server_host: "{{ .Values.config.serverHost }}"
+server_port: {{ .Values.config.serverPort }}
+hams:
+  address: "{{ .Values.config.hamsAddress }}"
+  name: "{{ .Chart.Name }}"
+  version: "{{ .Chart.AppVersion }}"
+  logging: true
+mcp:
+  enabled: {{ .Values.config.mcpEnabled }}
+  server_name: "{{ .Values.config.mcpServerName }}"
+  instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment/infrastructure topologies, and enterprise data, API-enrichment, and event pipelines."
+logging:
+  level: "{{ .Values.config.logLevel }}"

@@ -1,3 +1,8 @@
+pub mod rpc;
+pub mod server;
+
+use crate::analysis::error::AnalysisError;
+use crate::graph::error::GraphError;
 use serde::{Deserialize, Serialize};
 
 #[derive(thiserror::Error, Debug)]
@@ -6,6 +11,18 @@ pub enum McpError {
     EmptyServerName,
     #[error("MCP instructions cannot be empty")]
     EmptyInstructions,
+    #[error("Unknown MCP tool: '{0}'")]
+    ToolNotFound(String),
+    #[error("Invalid tool arguments: {0}")]
+    InvalidArguments(String),
+    #[error("Greeting name cannot be empty")]
+    EmptyGreetingName,
+    #[error(transparent)]
+    Graph(#[from] GraphError),
+    #[error(transparent)]
+    Analysis(#[from] AnalysisError),
+    #[error("JSON serialization error: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -20,7 +37,7 @@ impl Default for McpConfig {
         Self {
             enabled: true,
             server_name: "dependency-graph-mcp".to_string(),
-            instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment topologies, and common-mode failure risk analysis.".to_string(),
+            instructions: "Dependency Graph MCP Server for modeling application crate dependencies, deployment topologies, and enterprise data/event pipelines.".to_string(),
         }
     }
 }

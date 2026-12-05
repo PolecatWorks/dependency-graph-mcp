@@ -1,0 +1,26 @@
+name: Helm Chart Publish
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "charts/dependency-graph-mcp/**"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-chart:
+    name: Package & Push Helm Chart OCI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Login to GHCR OCI
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Package & Push
+        run: |
+          helm lint charts/dependency-graph-mcp
+          helm package charts/dependency-graph-mcp --destination /tmp/charts
+          helm push /tmp/charts/dependency-graph-mcp-*.tgz oci://ghcr.io/polecatworks/dependency-graph-mcp/helm

@@ -1,6 +1,6 @@
 # Spec 04: Application & Crate Dependency Graph Repository & MCP Tools
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Application & Version Dependency Graph PRD](../prds/application-dependency-graph-prd.md)
 * [MCP HTTP Interface PRD](../prds/mcp-http-interface-prd.md)

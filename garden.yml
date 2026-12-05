@@ -1,0 +1,78 @@
+apiVersion: garden.io/v2
+kind: Project
+name: dependency-graph-mcp
+defaultEnvironment: local
+
+variables:
+  pr-number: "0"
+  image-tag: "latest"
+
+environments:
+  - name: local
+    defaultNamespace: dependency-graph-mcp-${local.env.USER}
+  - name: pr
+    defaultNamespace: dependency-graph-mcp-pr-${var.pr-number}
+
+providers:
+  - name: kubernetes
+    environments: [local, pr]
+    namespace: ${environment.namespace}
+
+---
+kind: Deploy
+type: kubernetes
+name: postgres-test
+spec:
+  manifests:
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: postgres-test
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: postgres-test
+        template:
+          metadata:
+            labels:
+              app: postgres-test
+          spec:
+            containers:
+              - name: postgres
+                image: postgres:16-alpine
+                ports:
+                  - containerPort: 5432
+                env:
+                  - name: POSTGRES_USER
+                    value: postgres
+                  - name: POSTGRES_PASSWORD
+                    value: mysecretpassword
+                  - name: POSTGRES_DB
+                    value: dependency_graph
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: postgres-test
+      spec:
+        ports:
+          - port: 5432
+            targetPort: 5432
+        selector:
+          app: postgres-test
+
+---
+kind: Deploy
+type: helm
+name: dependency-graph-mcp
+dependencies:
+  - deploy.postgres-test
+spec:
+  chart:
+    path: ./charts/dependency-graph-mcp
+  releaseName: dependency-graph-mcp
+  values:
+    image:
+      tag: ${var.image-tag}
+    config:
+      databaseUrl: "postgres://postgres:mysecretpassword@postgres-test:5432/dependency_graph"

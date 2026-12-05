@@ -11,9 +11,9 @@ This directory contains the detailed technical specifications and Test-Driven De
 ## Index of Specifications (Execution Order)
 
 * [01. Developer Tooling, CLI, Configuration Loader & Typed Errors](./01-developer-tooling-and-config-spec.md) - `complete`
-* [02. PostgreSQL Database Layer & Property-Graph Schema](./02-database-and-graph-schema-spec.md) - `draft`
-* [03. Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation](./03-axum-hams-and-mcp-foundation-spec.md) - `draft`
-* [04. Application & Crate Dependency Graph Repository & MCP Tools](./04-app-dependency-graph-mcp-tools-spec.md) - `draft`
-* [05. Deployment Topology Graph & Cross-Layer Common-Mode Failure / Lineage Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `draft`
-* [07. Enterprise Data, API-Enrichment & Event Pipeline Repository & MCP Tools](./07-enterprise-data-and-event-pipeline-spec.md) - `draft`
-* [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `draft`
+* [02. PostgreSQL Database Layer & Property-Graph Schema](./02-database-and-graph-schema-spec.md) - `complete`
+* [03. Minimal Axum Service, HaMS Sidecar & MCP HTTP JSON-RPC 2.0 Foundation](./03-axum-hams-and-mcp-foundation-spec.md) - `complete`
+* [04. Application & Crate Dependency Graph Repository & MCP Tools](./04-app-dependency-graph-mcp-tools-spec.md) - `complete`
+* [05. Deployment Topology Graph & Cross-Layer Common-Mode Failure / Lineage Risk Analysis](./05-deployment-topology-and-risk-analysis-spec.md) - `complete`
+* [07. Enterprise Data, API-Enrichment & Event Pipeline Repository & MCP Tools](./07-enterprise-data-and-event-pipeline-spec.md) - `complete`
+* [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `complete`

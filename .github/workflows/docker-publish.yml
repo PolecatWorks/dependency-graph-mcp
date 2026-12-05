@@ -1,0 +1,126 @@
+name: Docker Multi-Arch Publish
+
+on:
+  merge_group:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+    paths:
+      - "dependency-graph-container/**"
+      - ".github/workflows/docker-publish.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: polecatworks/dependency-graph-mcp
+
+jobs:
+  check-image:
+    runs-on: ubuntu-latest
+    outputs:
+      content_sha: ${{ steps.sha.outputs.content_sha }}
+      exists: ${{ steps.inspect.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: sha
+        run: |
+          CONTENT_SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/docker-publish.yml)
+          echo "content_sha=${CONTENT_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: inspect
+        run: |
+          if docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}:sha-${{ steps.sha.outputs.content_sha }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check-image
+    if: needs.check-image.outputs.exists == 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./dependency-graph-container
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache-linux-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache-linux-${{ matrix.arch }},mode=max
+      - name: Export digest
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${{ steps.build.outputs.digest#sha256: }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: digests-${{ matrix.arch }}
+          path: /tmp/digests/*
+
+  merge:
+    needs: [check-image, build]
+    if: needs.check-image.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create Multi-Arch Manifest
+        run: |
+          SHA_TAG="sha-${{ needs.check-image.outputs.content_sha }}"
+          TAGS="-t ${REGISTRY}/${IMAGE_NAME}:${SHA_TAG}"
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAGS="${TAGS} -t ${REGISTRY}/${IMAGE_NAME}:main -t ${REGISTRY}/${IMAGE_NAME}:latest"
+          fi
+          DIGESTS=$(ls /tmp/digests | sed "s|^|${REGISTRY}/${IMAGE_NAME}@sha256:|")
+          docker buildx imagetools create ${TAGS} ${DIGESTS}
+
+  retag:
+    needs: check-image
+    if: needs.check-image.outputs.exists == 'true' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Retag existing content SHA to main and latest
+        run: |
+          docker buildx imagetools create \
+            -t "${REGISTRY}/${IMAGE_NAME}:main" \
+            -t "${REGISTRY}/${IMAGE_NAME}:latest" \
+            "${REGISTRY}/${IMAGE_NAME}:sha-${{ needs.check-image.outputs.content_sha }}"

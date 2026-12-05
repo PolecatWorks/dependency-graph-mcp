@@ -1,6 +1,6 @@
 # Spec 02: PostgreSQL Database Layer & Property-Graph Schema
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Backend Foundations](../architecture/backend-foundations.md)
 * [Application & Version Dependency Graph PRD](../prds/application-dependency-graph-prd.md)

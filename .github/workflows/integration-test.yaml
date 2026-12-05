@@ -1,0 +1,44 @@
+name: Ephemeral K8s Integration Tests
+
+on:
+  merge_group:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number for ephemeral namespace"
+        required: true
+        default: "0"
+
+permissions:
+  contents: write
+  packages: read
+  pull-requests: write
+
+jobs:
+  integration-test:
+    runs-on: polecatworks-runner
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Garden Ephemeral Integration Suite
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number || '0' }}
+        run: |
+          CONTENT_SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/docker-publish.yml)
+          garden test --env pr --var pr-number="${PR_NUMBER}" --var image-tag="sha-${CONTENT_SHA}"
+      - name: Upload Robot Reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: robot-reports
+          path: integration-tests/reports/
+      - name: Teardown Ephemeral Namespace
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.inputs.pr_number || '0' }}
+        run: |
+          garden cleanup namespace --env pr --var pr-number="${PR_NUMBER}" || true
+          kubectl delete ns "dependency-graph-mcp-pr-${PR_NUMBER}" --ignore-not-found || true
