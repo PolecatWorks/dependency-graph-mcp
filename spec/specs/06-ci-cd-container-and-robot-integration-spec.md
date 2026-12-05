@@ -54,6 +54,7 @@ Implement the production container build (`dependency-graph-container/Dockerfile
   1. `01_health_and_foundation.robot`: HaMS `/hams/alive`, `/hams/ready`, `/hams/version`, `/hams/metrics`, and `GET /hello` + `GET /api/dependency-graph/v1/hello`.
   2. `02_mcp_protocol_and_hello.robot`: MCP handshake (`initialize`, `notifications/initialized`, `ping`, `tools/list`), `hello` tool (valid, trimmed, empty error), and JSON-RPC error codes (`-32600`, `-32601`, `-32602`).
   3. `03_crates_and_common_mode_analysis.robot`: End-to-end journey registering `dependency-graph-mcp` and a second Rust service with `crates.io` dependencies + deployment topologies (pods, hosts, clusters, zones, region, cloud, WAF, firewall, LB, DNS), running commonality, blast-radius, and SPOF analysis tools, and tearing down all fixtures cleanly.
+  4. `04_enterprise_data_enrichment_and_events.robot`: End-to-end journey registering the Billing + Sales batch export, SFTP/object store, ingest+split stream, API-driven enrichment (required internal API + optional external API), AND-join, report, timed schedule, action-triggered events, and `on_failure` alert handler via `dataflow_register_pipeline`, bridging to apps/crates/infrastructure, verifying `analyze_lineage`, `analyze_blast_radius` (`total_outage` vs `degraded` + `activated_failure_handlers`), `analyze_common_mode_failures`, `analyze_spof_risks`, feedback-loop flagging, and clean teardown.
 
 ---
 

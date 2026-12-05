@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-12-05`
-- **Related Specs**: *Pending derivation upon PRD approval*
+- **Related Specs**: [02-database-and-graph-schema-spec.md](../specs/02-database-and-graph-schema-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md)
 
 > [!NOTE]
