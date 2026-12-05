@@ -39,20 +39,26 @@ flowchart LR
     Q2["Query: What is the blast radius if Component/Store/Job X fails?"] --> Engine
     Q3["Query: Trace provenance sources for Report / Action Y"] --> Engine
     Q4["Query: Rank top SPOFs & concentration risks"] --> Engine
+    Q5["Query: What dependencies couple dev & prod (or cross env boundaries)?"] --> Engine
 
     Engine --> R1["Shared Dependencies\n(Software + Infrastructure +\nData/Event Platforms with paths)"]
-    Engine --> R2["Blast Radius Report\n(Impacted apps, datasets, jobs &\nactions: total_outage vs degraded)"]
+    Engine --> R2["Blast Radius Report\n(Env-isolated impact: total_outage vs degraded)"]
     Engine --> R3["End-to-End Provenance\n(All source tables, triggers, jobs,\nstores & feedback-loop flags)"]
     Engine --> R4["Common-Mode Risk Ranking\n(Fan-in, criticality, AND/OR\nsemantics & coverage gaps)"]
+    Engine --> R5["Cross-Environment Coupling Report\n(Shared infra/platforms/APIs & direct\nenv-boundary crossings with paths)"]
 ```
 
 ### Key Capabilities
 - **Cross-Layer Commonality Analysis**: Given two or more applications, deployments, data assets, or business actions (or an entire portfolio/domain), compute all shared direct and transitive dependencies across software, infrastructure, data platforms, pipelines, and schedulers/event buses, returning concrete provenance paths for each shared node.
+- **Cross-Environment Coupling & Isolation Analysis**: Compare two or more independent environments (e.g., `dev`, `staging`, `prod`—or all environments present in the graph) to uncover:
+  - **Shared Cross-Environment Dependencies**: Shared runtime infrastructure (firewalls, clusters, NAT gateways, DNS, WAFs), data/streaming platforms (databases, SFTP servers, Kafka brokers), callable APIs, schedulers, or (optionally) software libraries depended upon by workloads across multiple environments—exposing noisy-neighbor and blast-radius bleed risks with per-environment provenance paths.
+  - **Environment Boundary Crossings**: Direct or transitive links where a workload explicitly scoped to one environment (e.g., `prod`) depends on a component explicitly scoped to another environment (e.g., `dev` or `staging`), flagging accidental cross-environment leakage immediately.
+  - **Configurable Layer Filtering**: Allow callers to focus operational isolation audits on runtime layers (`infrastructure`, `data`, `processing`, `event`) separately from expected shared `software` dependencies.
 - **End-to-End Provenance & Dependency Exploration**: Starting from any application, dataset, report, stream, job, or triggered action, traverse all **dependency / provenance sources** deterministically (respecting each relation's dependency polarity) and surface cross-domain hops and detected feedback loops.
-- **Blast-Radius / "What-If Failure" Simulation**: Given one or more failed components (e.g., a library version, firewall, load balancer, availability zone, DNS provider, cloud provider, source table, SFTP server, streaming broker, scheduler, or batch job), compute every affected deployment, application, dataset, report, stream, processing job, and triggered action along with provenance paths explaining *why* each is affected.
+- **Blast-Radius / "What-If Failure" Simulation**: Given one or more failed components (e.g., a library version, firewall, load balancer, availability zone, DNS provider, cloud provider, source table, SFTP server, streaming broker, scheduler, or batch job), compute every affected deployment, application, dataset, report, stream, processing job, and triggered action along with provenance paths explaining *why* each is affected—preserving strict independence across environments.
 - **Single Point of Failure (SPOF) & Concentration Risk Detection**: Identify high-fan-in nodes and shared bottlenecks where multiple applications, data flows, or triggered actions converge on a single dependency without redundancy (e.g., all production apps behind one WAF or DNS, or Billing and Sales pipelines sharing one SFTP server, Kafka cluster, or Airflow scheduler).
-- **Layer-, Domain-, and Environment-Filtered Views**: Allow analysts to filter lineage, commonality, and risk queries by layer (software, deployment/compute, network/security/edge, cloud/location, data/platform, processing/action, event/schedule, or full cross-layer), by business domain (e.g., `billing`, `sales`, `finance`), and by environment (e.g., `production`).
-- **Explainable Path Evidence**: Every risk finding, lineage trace, and commonality result includes the concrete node/edge chains connecting affected targets to the shared failure point or data source so operators and chat interfaces can verify findings without guesswork.
+- **Layer-, Domain-, and Environment-Filtered Views**: Allow analysts to filter lineage, commonality, cross-environment coupling, and risk queries by layer (software, deployment/compute, network/security/edge, cloud/location, data/platform, processing/action, event/schedule, or full cross-layer), by business domain (e.g., `billing`, `sales`, `finance`), and by environment (e.g., `prod`, `dev`, `staging`).
+- **Explainable Path Evidence**: Every risk finding, lineage trace, cross-environment coupling hit, and commonality result includes the concrete node/edge chains connecting affected targets to the shared failure point or data source so operators and chat interfaces can verify findings without guesswork.
 
 ---
 
@@ -60,19 +66,21 @@ flowchart LR
 
 ### Behavioral Invariants
 - **Deterministic & Grounded Results**: Analysis outputs are computed deterministically from the persisted graph—never guessed or hallucinated.
+- **Environment Independence in Failure & Redundancy Evaluation**: Distinct environments (`dev`, `staging`, `uat`, `prod`, etc.) are evaluated as independent operational failure domains. Sibling-deployment failover (`OR` redundancy) applies strictly within the same environment—a healthy `dev` or `staging` deployment never masks a `prod` failure as `degraded`.
 - **Polarity-Normalized, Unambiguous Traversal**: Traversal always normalizes natural domain relations (`READS`, `WRITES`, `CALLS`, `TRIGGERS`, `EMITS`, `DEPENDS_ON`, `RUNS_ON`, etc.) via canonical dependency polarity and reports direction using unambiguous terms (**dependency / provenance sources** vs. **dependents / blast-radius impact**).
-- **Explainable Provenance**: Every reported shared dependency, provenance source, blast-radius hit, or SPOF includes the exact path(s) connecting the affected entities to the shared component or source.
-- **Cycle-Safe Traversal & Feedback-Loop Flagging**: All lineage, commonality, blast-radius, and SPOF traversals handle cycles safely within configurable depth/result limits, explicitly reporting truncation and flagging any detected data/event feedback loops.
+- **Explainable Provenance**: Every reported shared dependency, provenance source, blast-radius hit, cross-environment coupling finding, or SPOF includes the exact path(s) connecting the affected entities to the shared component or source.
+- **Cycle-Safe Traversal & Feedback-Loop Flagging**: All lineage, commonality, cross-environment, blast-radius, and SPOF traversals handle cycles safely within configurable depth/result limits, explicitly reporting truncation and flagging any detected data/event feedback loops.
 - **AND vs. OR, Optionality & Trigger-Condition Awareness**: Failure classification distinguishes:
   - **Required (AND) dependencies** (such as multi-input `join` / `aggregate` data inputs, required enrichment API `CALLS`, required execution triggers, or single non-redundant infrastructure paths): losing *any* required dependency results in `total_outage`.
   - **Optional / enrichment dependencies**: losing an optional data input or optional enrichment API call results in `degraded`.
-  - **Redundant (OR) paths** (such as multi-AZ active-active deployments, failover SFTP/storage sources, or primary/fallback enrichment APIs): losing one of N redundant paths results in `degraded`, while losing all paths or a shared bottleneck results in `total_outage`.
+  - **Redundant (OR) paths** (such as multi-AZ active-active deployments within the same environment, failover SFTP/storage sources, or primary/fallback enrichment APIs): losing one of N redundant paths results in `degraded`, while losing all paths or a shared bottleneck results in `total_outage`.
   - **Failure-activated triggers (`on_failure`)**: Error-handling or alerting actions triggered on failure are excluded from normal outage propagation so remediation paths are not misreported as broken.
 
 ### Edge, Failure & Degraded States
 | Scenario | Expected User / Caller Experience |
 | :--- | :--- |
-| **No Shared Dependencies Found** | Return an explicit empty commonality set (confirming independence within the modeled graph) rather than an error. |
+| **No Shared Dependencies Found** | Return an explicit empty commonality or cross-environment coupling set (confirming independence within the modeled graph) rather than an error. |
+| **Fewer Than Two Environments Modeled** | Cross-environment coupling analysis returns an empty coupling result with the list of discovered environments rather than failing. |
 | **Unknown Entity in Query** | Fail fast with a clear error listing which requested application, infrastructure, data asset, callable API, job, or event identifiers do not exist in the graph. |
 | **Large Graph / Depth Limit Reached** | Return results up to the configured traversal bound and include an explicit truncation flag and metadata so callers know to narrow filters. |
 | **Feedback Loop Encountered** | Terminate traversal safely and include explicit feedback-loop metadata listing the cycle path(s). |
@@ -84,9 +92,10 @@ flowchart LR
 
 | Metric / Benchmark | Target | How Measured |
 | :--- | :--- | :--- |
-| **SPOF & Common-Mode Detection Accuracy** | 100% precision & recall on reference cross-layer failure scenarios (shared lib, shared WAF/DNS/AZ, shared SFTP/broker/scheduler/enrichment API, redundant vs. non-redundant, AND-join & required API call vs. optional enrichment, `on_failure` trigger exclusion) | Automated Robot Framework & unit test suites |
+| **SPOF & Common-Mode Detection Accuracy** | 100% precision & recall on reference cross-layer failure scenarios (shared lib, shared WAF/DNS/AZ, shared SFTP/broker/scheduler/enrichment API, same-env redundant vs. cross-env independent deployments, AND-join & required API call vs. optional enrichment, `on_failure` trigger exclusion) | Automated Robot Framework & unit test suites |
+| **Cross-Environment Coupling & Boundary Detection** | 100% recall identifying shared `dev`/`prod` runtime dependencies and direct/transitive environment-boundary crossings with exact provenance paths | Automated unit & Robot Framework test suites |
 | **Blast-Radius & Lineage Completeness** | 100% of transitively impacted applications, datasets, reports, streams, and triggered actions identified with valid provenance paths | Automated integration test suite |
-| **Analysis Query Latency** | p95 < 500 ms for lineage, commonality, and blast-radius queries on graphs up to 10,000 nodes | Performance / integration telemetry |
+| **Analysis Query Latency** | p95 < 500 ms for lineage, commonality, cross-environment coupling, and blast-radius queries on graphs up to 10,000 nodes | Performance / integration telemetry |
 
 ---
 
