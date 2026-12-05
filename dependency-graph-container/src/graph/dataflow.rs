@@ -217,7 +217,7 @@ pub struct DataflowUpsertNodeRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct DataflowNodeRecord {
     pub canonical_key: String,
     pub layer: String,
@@ -239,7 +239,7 @@ pub struct DataflowLinkRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct DataflowLinkResult {
     pub source_key: String,
     pub relation: String,
@@ -284,7 +284,7 @@ pub struct DataflowRegisterPipelineRequest {
     pub default_environment: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DataflowRegisterPipelineResult {
     pub nodes_upserted: usize,
     pub edges_upserted: usize,
@@ -309,7 +309,7 @@ pub struct DataflowDeleteNodeRequest {
     pub force: Option<bool>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct DataflowDeleteResult {
     pub deleted_key: String,
     pub forced: bool,

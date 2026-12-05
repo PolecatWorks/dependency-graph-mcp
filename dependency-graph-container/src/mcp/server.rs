@@ -1,33 +1,45 @@
 use crate::analysis::{
-    blast_radius::{self, AnalyzeBlastRadiusRequest},
-    commonality::{self, AnalyzeCommonModeRequest},
-    lineage::{self, AnalyzeLineageRequest},
-    spof::{self, AnalyzeSpofRisksRequest},
+    blast_radius::{self, AnalyzeBlastRadiusRequest, AnalyzeBlastRadiusResult},
+    commonality::{self, AnalyzeCommonModeRequest, AnalyzeCommonModeResult},
+    lineage::{self, AnalyzeLineageRequest, AnalyzeLineageResult},
+    spof::{self, AnalyzeSpofRisksRequest, AnalyzeSpofRisksResult},
 };
 use crate::graph::{
     dataflow::{
-        self, DataflowBrowseRequest, DataflowDeleteNodeRequest, DataflowLinkRequest,
-        DataflowRegisterPipelineRequest, DataflowUpsertNodeRequest,
+        self, DataflowBrowseRequest, DataflowDeleteNodeRequest, DataflowDeleteResult,
+        DataflowLinkRequest, DataflowLinkResult, DataflowNodeRecord,
+        DataflowRegisterPipelineRequest, DataflowRegisterPipelineResult, DataflowUpsertNodeRequest,
     },
     software::{
-        self, AppBrowseRequest, AppDeleteRequest, AppGetDependenciesRequest,
-        AppRegisterDependenciesRequest, DependencyRegisterTransitiveRequest,
-        FindCommonDependenciesRequest,
+        self, AppBrowseRequest, AppDeleteRequest, AppDeleteResult, AppDependenciesResult,
+        AppGetDependenciesRequest, AppRegisterDependenciesRequest, AppRegisterDependenciesResult,
+        AppSummary, DependencyRegisterTransitiveRequest, DependencyRegisterTransitiveResult,
+        FindCommonDependenciesRequest, FindCommonDependenciesResult,
     },
     topology::{
-        self, DeploymentRegisterRequest, InfraDeleteNodeRequest, InfraUpsertNodeRequest,
-        TopologyBrowseRequest, TopologyLinkRequest,
+        self, DeleteNodeResult, DeploymentRegisterRequest, DeploymentRegisterResult,
+        InfraDeleteNodeRequest, InfraUpsertNodeRequest, TopologyBrowseRequest, TopologyLinkRequest,
+        TopologyLinkResult, TopologyNodeRecord,
     },
 };
-use crate::mcp::McpError;
+use crate::mcp::{McpConfig, McpError, McpToolError, resources};
 use rmcp::{
-    handler::server::{tool::ToolRouter, wrapper::Parameters},
-    model::Tool,
-    schemars, tool, tool_router,
+    ErrorData, Json, RoleServer, ServerHandler,
+    handler::server::{
+        router::{prompt::PromptRouter, tool::ToolRouter},
+        wrapper::Parameters,
+    },
+    model::{
+        Implementation, ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ServerCapabilities, ServerConfig,
+    },
+    prompt_handler, schemars,
+    service::RequestContext,
+    tool, tool_handler, tool_router,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde::Deserialize;
 use sqlx::PgPool;
+use std::sync::Arc;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct HelloRequest {
@@ -35,545 +47,523 @@ pub struct HelloRequest {
     pub name: String,
 }
 
-#[derive(Debug, Serialize)]
-pub struct HelloResponse {
-    pub greeting: String,
-}
-
 #[derive(Clone)]
 pub struct DependencyGraphMcpServer {
     pool: PgPool,
+    mcp_config: Arc<McpConfig>,
     tool_router: ToolRouter<Self>,
-}
-
-fn serialize_tool_output<T: Serialize>(result: Result<T, McpError>) -> String {
-    match result {
-        Ok(val) => serde_json::to_string_pretty(&val).unwrap_or_else(|e| format!("Error: {e}")),
-        Err(err) => format!("Error: {err}"),
-    }
+    prompt_router: PromptRouter<Self>,
 }
 
 #[tool_router]
 impl DependencyGraphMcpServer {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: PgPool, mcp_config: Arc<McpConfig>) -> Self {
         Self {
             pool,
+            mcp_config,
             tool_router: Self::tool_router(),
+            prompt_router: Self::prompt_router(),
         }
     }
 
-    pub fn list_tools(&self) -> Vec<Tool> {
-        self.tool_router.list_all()
+    #[cfg(test)]
+    pub(crate) fn list_prompts_catalog(&self) -> Vec<rmcp::model::Prompt> {
+        self.prompt_router.list_all()
     }
 
     #[tool(
         name = "hello",
-        description = "Connectivity smoke test that greets the supplied name."
+        description = "Connectivity smoke test that greets the supplied name.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn hello_tool(&self, Parameters(req): Parameters<HelloRequest>) -> String {
-        match self.execute_hello(req) {
-            Ok(resp) => resp.greeting,
-            Err(err) => format!("Error: {err}"),
+    async fn hello_tool(
+        &self,
+        Parameters(req): Parameters<HelloRequest>,
+    ) -> Result<String, McpToolError> {
+        let trimmed = req.name.trim();
+        if trimmed.is_empty() {
+            return Err(McpError::EmptyGreetingName.into());
         }
+        Ok(format!("Hello, {trimmed}!"))
     }
 
     #[tool(
         name = "app_register_dependencies",
-        description = "Registers an application, version, and its versioned dependencies (default ecosystem crates.io; supports replace_existing or additive upsert)."
+        description = "Registers an application, version, and its versioned dependencies (default ecosystem crates.io; supports replace_existing or additive upsert).",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn app_register_dependencies_tool(
         &self,
         Parameters(req): Parameters<AppRegisterDependenciesRequest>,
-    ) -> String {
-        serialize_tool_output(
-            software::register_application_dependencies(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AppRegisterDependenciesResult>, McpToolError> {
+        Ok(Json(
+            software::register_application_dependencies(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "dependency_register_transitive",
-        description = "Records dependencies of a crate or component itself to build multi-hop transitive dependency graphs."
+        description = "Records dependencies of a crate or component itself to build multi-hop transitive dependency graphs.",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn dependency_register_transitive_tool(
         &self,
         Parameters(req): Parameters<DependencyRegisterTransitiveRequest>,
-    ) -> String {
-        serialize_tool_output(
-            software::register_dependency_dependencies(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<DependencyRegisterTransitiveResult>, McpToolError> {
+        Ok(Json(
+            software::register_dependency_dependencies(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "app_browse",
-        description = "Lists registered applications and their versions with optional search and pagination."
+        description = "Lists registered applications and their versions with optional search and pagination.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn app_browse_tool(&self, Parameters(req): Parameters<AppBrowseRequest>) -> String {
-        serialize_tool_output(
-            software::list_applications(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    async fn app_browse_tool(
+        &self,
+        Parameters(req): Parameters<AppBrowseRequest>,
+    ) -> Result<Json<Vec<AppSummary>>, McpToolError> {
+        Ok(Json(software::list_applications(&self.pool, req).await?))
     }
 
     #[tool(
         name = "app_get_dependencies",
-        description = "Traverses direct and transitive dependencies for a specific (app_name, app_version) with hop depth and paths."
+        description = "Traverses direct and transitive dependencies for a specific (app_name, app_version) with hop depth and paths.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn app_get_dependencies_tool(
         &self,
         Parameters(req): Parameters<AppGetDependenciesRequest>,
-    ) -> String {
-        serialize_tool_output(
-            software::get_application_dependencies(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AppDependenciesResult>, McpToolError> {
+        Ok(Json(
+            software::get_application_dependencies(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "dependencies_find_common",
-        description = "Finds dependencies shared across two or more applications, highlighting exact matches and version fragmentation."
+        description = "Finds dependencies shared across two or more applications, highlighting exact matches and version fragmentation.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn dependencies_find_common_tool(
         &self,
         Parameters(req): Parameters<FindCommonDependenciesRequest>,
-    ) -> String {
-        serialize_tool_output(
-            software::find_shared_dependencies(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<FindCommonDependenciesResult>, McpToolError> {
+        Ok(Json(
+            software::find_shared_dependencies(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "app_delete",
-        description = "Deletes a specific application version (or an entire application) and its outgoing dependency links."
+        description = "Deletes a specific application version (or an entire application) and its outgoing dependency links.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
-    async fn app_delete_tool(&self, Parameters(req): Parameters<AppDeleteRequest>) -> String {
-        serialize_tool_output(
-            software::delete_application(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    async fn app_delete_tool(
+        &self,
+        Parameters(req): Parameters<AppDeleteRequest>,
+    ) -> Result<Json<AppDeleteResult>, McpToolError> {
+        Ok(Json(software::delete_application(&self.pool, req).await?))
     }
 
     #[tool(
         name = "deployment_register",
-        description = "Registers a deployment instance for an (app_name, app_version) and optionally links it to infrastructure nodes in one call."
+        description = "Registers a deployment instance for an (app_name, app_version) and optionally links it to infrastructure nodes in one call.",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn deployment_register_tool(
         &self,
         Parameters(req): Parameters<DeploymentRegisterRequest>,
-    ) -> String {
-        serialize_tool_output(
-            topology::register_deployment(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<DeploymentRegisterResult>, McpToolError> {
+        Ok(Json(topology::register_deployment(&self.pool, req).await?))
     }
 
     #[tool(
         name = "infra_upsert_node",
-        description = "Idempotently creates or updates an infrastructure node (pod, host, cluster, zone, region, cloud_provider, network, waf, filter, firewall, load_balancer, dns, custom)."
+        description = "Idempotently creates or updates an infrastructure node (pod, host, cluster, zone, region, cloud_provider, network, waf, filter, firewall, load_balancer, dns, custom).",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn infra_upsert_node_tool(
         &self,
         Parameters(req): Parameters<InfraUpsertNodeRequest>,
-    ) -> String {
-        serialize_tool_output(
-            topology::upsert_infra_node(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<TopologyNodeRecord>, McpToolError> {
+        Ok(Json(topology::upsert_infra_node(&self.pool, req).await?))
     }
 
     #[tool(
         name = "topology_link",
-        description = "Connects two topology nodes with a typed relation and optional criticality (required/optional/redundant) or redundancy (single/active-active/active-passive)."
+        description = "Connects two topology nodes with a typed relation and optional criticality (required/optional/redundant) or redundancy (single/active-active/active-passive).",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn topology_link_tool(&self, Parameters(req): Parameters<TopologyLinkRequest>) -> String {
-        serialize_tool_output(
-            topology::link_topology_nodes(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    async fn topology_link_tool(
+        &self,
+        Parameters(req): Parameters<TopologyLinkRequest>,
+    ) -> Result<Json<TopologyLinkResult>, McpToolError> {
+        Ok(Json(topology::link_topology_nodes(&self.pool, req).await?))
     }
 
     #[tool(
         name = "topology_browse",
-        description = "Lists deployment and infrastructure nodes filtered by layer, node_kind, environment, or search query."
+        description = "Lists deployment and infrastructure nodes filtered by layer, node_kind, environment, or search query.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn topology_browse_tool(
         &self,
         Parameters(req): Parameters<TopologyBrowseRequest>,
-    ) -> String {
-        serialize_tool_output(
-            topology::browse_topology_nodes(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<Vec<TopologyNodeRecord>>, McpToolError> {
+        Ok(Json(
+            topology::browse_topology_nodes(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "infra_delete_node",
-        description = "Deletes an infrastructure node (blocks with HasDependents if active dependents exist unless force=true)."
+        description = "Deletes an infrastructure node (blocks with HasDependents if active dependents exist unless force=true).",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn infra_delete_node_tool(
         &self,
         Parameters(req): Parameters<InfraDeleteNodeRequest>,
-    ) -> String {
-        serialize_tool_output(
-            topology::delete_infra_node(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<DeleteNodeResult>, McpToolError> {
+        Ok(Json(topology::delete_infra_node(&self.pool, req).await?))
     }
 
     #[tool(
         name = "analyze_lineage",
-        description = "Traces polarity-normalized dependency/provenance sources and/or dependent impact across software, infrastructure, data, processing, and event layers, flagging feedback loops."
+        description = "Traces polarity-normalized dependency/provenance sources and/or dependent impact across software, infrastructure, data, processing, and event layers, flagging feedback loops.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn analyze_lineage_tool(
         &self,
         Parameters(req): Parameters<AnalyzeLineageRequest>,
-    ) -> String {
-        serialize_tool_output(
-            lineage::trace_lineage(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AnalyzeLineageResult>, McpToolError> {
+        Ok(Json(lineage::trace_lineage(&self.pool, req).await?))
     }
 
     #[tool(
         name = "analyze_common_mode_failures",
-        description = "Finds shared software, infrastructure, data-platform, API, and scheduler dependencies across applications or arbitrary target keys with provenance paths."
+        description = "Finds shared software, infrastructure, data-platform, API, and scheduler dependencies across applications or arbitrary target keys with provenance paths.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn analyze_common_mode_failures_tool(
         &self,
         Parameters(req): Parameters<AnalyzeCommonModeRequest>,
-    ) -> String {
-        serialize_tool_output(
-            commonality::analyze_common_dependencies(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AnalyzeCommonModeResult>, McpToolError> {
+        Ok(Json(
+            commonality::analyze_common_dependencies(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "analyze_blast_radius",
-        description = "Simulates failure of one or more nodes across any layer and classifies impacted entities (total_outage vs degraded) using AND/OR/optional semantics, isolating on_failure handlers."
+        description = "Simulates failure of one or more nodes across any layer and classifies impacted entities (total_outage vs degraded) using AND/OR/optional semantics, isolating on_failure handlers.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn analyze_blast_radius_tool(
         &self,
         Parameters(req): Parameters<AnalyzeBlastRadiusRequest>,
-    ) -> String {
-        serialize_tool_output(
-            blast_radius::simulate_failure_blast_radius(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AnalyzeBlastRadiusResult>, McpToolError> {
+        Ok(Json(
+            blast_radius::simulate_failure_blast_radius(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "analyze_spof_risks",
-        description = "Ranks top single points of failure (SPOFs) and concentration risks across software, infrastructure, and enterprise data/event layers with coverage indicators."
+        description = "Ranks top single points of failure (SPOFs) and concentration risks across software, infrastructure, and enterprise data/event layers with coverage indicators.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn analyze_spof_risks_tool(
         &self,
         Parameters(req): Parameters<AnalyzeSpofRisksRequest>,
-    ) -> String {
-        serialize_tool_output(
-            spof::rank_common_mode_risks(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<AnalyzeSpofRisksResult>, McpToolError> {
+        Ok(Json(spof::rank_common_mode_risks(&self.pool, req).await?))
     }
 
     #[tool(
         name = "dataflow_upsert_node",
-        description = "Idempotently creates or updates an enterprise data asset, hosting platform, callable API/external service, processing/enrichment/action step, schedule, event, or orchestrator node."
+        description = "Idempotently creates or updates an enterprise data asset, hosting platform, callable API/external service, processing/enrichment/action step, schedule, event, or orchestrator node.",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn dataflow_upsert_node_tool(
         &self,
         Parameters(req): Parameters<DataflowUpsertNodeRequest>,
-    ) -> String {
-        serialize_tool_output(
-            dataflow::upsert_dataflow_node(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<DataflowNodeRecord>, McpToolError> {
+        Ok(Json(dataflow::upsert_dataflow_node(&self.pool, req).await?))
     }
 
     #[tool(
         name = "dataflow_link",
-        description = "Creates or updates a directed data-flow, API-enrichment (CALLS), trigger/event (TRIGGERS/EMITS), hosting (STORED_IN/STREAMED_VIA/HOSTED_ON), or cross-layer bridge (EXECUTED_BY/RUNS_ON/ROUTES_THROUGH) edge."
+        description = "Creates or updates a directed data-flow, API-enrichment (CALLS), trigger/event (TRIGGERS/EMITS), hosting (STORED_IN/STREAMED_VIA/HOSTED_ON), or cross-layer bridge (EXECUTED_BY/RUNS_ON/ROUTES_THROUGH) edge.",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
-    async fn dataflow_link_tool(&self, Parameters(req): Parameters<DataflowLinkRequest>) -> String {
-        serialize_tool_output(
-            dataflow::link_dataflow_nodes(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    async fn dataflow_link_tool(
+        &self,
+        Parameters(req): Parameters<DataflowLinkRequest>,
+    ) -> Result<Json<DataflowLinkResult>, McpToolError> {
+        Ok(Json(dataflow::link_dataflow_nodes(&self.pool, req).await?))
     }
 
     #[tool(
         name = "dataflow_register_pipeline",
-        description = "Transactionally upserts a complete multi-step enterprise data, API-enrichment, and event pipeline (plus bridges to existing app/deployment/infra canonical keys) in a single idempotent call."
+        description = "Transactionally upserts a complete multi-step enterprise data, API-enrichment, and event pipeline (plus bridges to existing app/deployment/infra canonical keys) in a single idempotent call.",
+        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
     )]
     async fn dataflow_register_pipeline_tool(
         &self,
         Parameters(req): Parameters<DataflowRegisterPipelineRequest>,
-    ) -> String {
-        serialize_tool_output(
-            dataflow::register_pipeline(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<DataflowRegisterPipelineResult>, McpToolError> {
+        Ok(Json(dataflow::register_pipeline(&self.pool, req).await?))
     }
 
     #[tool(
         name = "dataflow_browse",
-        description = "Lists enterprise data assets, hosting platforms, callable APIs, processing/enrichment/action steps, schedules, and events matching filters."
+        description = "Lists enterprise data assets, hosting platforms, callable APIs, processing/enrichment/action steps, schedules, and events matching filters.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
     )]
     async fn dataflow_browse_tool(
         &self,
         Parameters(req): Parameters<DataflowBrowseRequest>,
-    ) -> String {
-        serialize_tool_output(
-            dataflow::browse_dataflow_nodes(&self.pool, req)
-                .await
-                .map_err(McpError::from),
-        )
+    ) -> Result<Json<Vec<DataflowNodeRecord>>, McpToolError> {
+        Ok(Json(
+            dataflow::browse_dataflow_nodes(&self.pool, req).await?,
+        ))
     }
 
     #[tool(
         name = "dataflow_delete_node",
-        description = "Deletes an enterprise data, processing, or event node, blocking with HasDependents if polarity-normalized dependents exist unless force=true."
+        description = "Deletes an enterprise data, processing, or event node, blocking with HasDependents if polarity-normalized dependents exist unless force=true.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
     )]
     async fn dataflow_delete_node_tool(
         &self,
         Parameters(req): Parameters<DataflowDeleteNodeRequest>,
-    ) -> String {
-        serialize_tool_output(
-            dataflow::delete_dataflow_node(&self.pool, req)
-                .await
-                .map_err(McpError::from),
+    ) -> Result<Json<DataflowDeleteResult>, McpToolError> {
+        Ok(Json(dataflow::delete_dataflow_node(&self.pool, req).await?))
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+#[prompt_handler(router = self.prompt_router)]
+impl ServerHandler for DependencyGraphMcpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_prompts()
+                .enable_resources()
+                .build(),
         )
+        .with_server_info(Implementation::new(
+            self.mcp_config.server_name.clone(),
+            env!("CARGO_PKG_VERSION"),
+        ))
+        .with_instructions(self.mcp_config.instructions.clone())
     }
 
-    fn execute_hello(&self, req: HelloRequest) -> Result<HelloResponse, McpError> {
-        let trimmed = req.name.trim();
-        if trimmed.is_empty() {
-            return Err(McpError::EmptyGreetingName);
-        }
-        Ok(HelloResponse {
-            greeting: format!("Hello, {trimmed}!"),
-        })
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::with_all_items(
+            resources::list_resources(),
+        ))
     }
 
-    pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, McpError> {
-        match name {
-            "hello" => {
-                let req: HelloRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                let resp = self.execute_hello(req)?;
-                Ok(json!(resp.greeting))
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        resources::read_resource(&self.pool, &request.uri)
+            .await
+            .map(Into::into)
+    }
+
+    async fn on_custom_request(
+        &self,
+        request: rmcp::model::CustomRequest,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::CustomResult, ErrorData> {
+        match request.method.as_str() {
+            "initialize" | "tools/call" | "prompts/get" | "resources/read" => {
+                Err(ErrorData::invalid_params(
+                    format!(
+                        "Invalid params for '{}': missing or malformed required fields",
+                        request.method
+                    ),
+                    None,
+                ))
             }
-            "app_register_dependencies" => {
-                let req: AppRegisterDependenciesRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::register_application_dependencies(&self.pool, req).await?,
-                )?)
-            }
-            "dependency_register_transitive" => {
-                let req: DependencyRegisterTransitiveRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::register_dependency_dependencies(&self.pool, req).await?,
-                )?)
-            }
-            "app_browse" => {
-                let req: AppBrowseRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::list_applications(&self.pool, req).await?,
-                )?)
-            }
-            "app_get_dependencies" => {
-                let req: AppGetDependenciesRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::get_application_dependencies(&self.pool, req).await?,
-                )?)
-            }
-            "dependencies_find_common" => {
-                let req: FindCommonDependenciesRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::find_shared_dependencies(&self.pool, req).await?,
-                )?)
-            }
-            "app_delete" => {
-                let req: AppDeleteRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    software::delete_application(&self.pool, req).await?,
-                )?)
-            }
-            "deployment_register" => {
-                let req: DeploymentRegisterRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    topology::register_deployment(&self.pool, req).await?,
-                )?)
-            }
-            "infra_upsert_node" => {
-                let req: InfraUpsertNodeRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    topology::upsert_infra_node(&self.pool, req).await?,
-                )?)
-            }
-            "topology_link" => {
-                let req: TopologyLinkRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    topology::link_topology_nodes(&self.pool, req).await?,
-                )?)
-            }
-            "topology_browse" => {
-                let req: TopologyBrowseRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    topology::browse_topology_nodes(&self.pool, req).await?,
-                )?)
-            }
-            "infra_delete_node" => {
-                let req: InfraDeleteNodeRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    topology::delete_infra_node(&self.pool, req).await?,
-                )?)
-            }
-            "analyze_lineage" => {
-                let req: AnalyzeLineageRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    lineage::trace_lineage(&self.pool, req).await?,
-                )?)
-            }
-            "analyze_common_mode_failures" => {
-                let req: AnalyzeCommonModeRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    commonality::analyze_common_dependencies(&self.pool, req).await?,
-                )?)
-            }
-            "analyze_blast_radius" => {
-                let req: AnalyzeBlastRadiusRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    blast_radius::simulate_failure_blast_radius(&self.pool, req).await?,
-                )?)
-            }
-            "analyze_spof_risks" => {
-                let req: AnalyzeSpofRisksRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    spof::rank_common_mode_risks(&self.pool, req).await?,
-                )?)
-            }
-            "dataflow_upsert_node" => {
-                let req: DataflowUpsertNodeRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    dataflow::upsert_dataflow_node(&self.pool, req).await?,
-                )?)
-            }
-            "dataflow_link" => {
-                let req: DataflowLinkRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    dataflow::link_dataflow_nodes(&self.pool, req).await?,
-                )?)
-            }
-            "dataflow_register_pipeline" => {
-                let req: DataflowRegisterPipelineRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    dataflow::register_pipeline(&self.pool, req).await?,
-                )?)
-            }
-            "dataflow_browse" => {
-                let req: DataflowBrowseRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    dataflow::browse_dataflow_nodes(&self.pool, req).await?,
-                )?)
-            }
-            "dataflow_delete_node" => {
-                let req: DataflowDeleteNodeRequest = serde_json::from_value(arguments)
-                    .map_err(|err| McpError::InvalidArguments(err.to_string()))?;
-                Ok(serde_json::to_value(
-                    dataflow::delete_dataflow_node(&self.pool, req).await?,
-                )?)
-            }
-            unknown => Err(McpError::ToolNotFound(unknown.to_string())),
+            _ => Err(ErrorData::new(
+                rmcp::model::ErrorCode::METHOD_NOT_FOUND,
+                request.method,
+                None,
+            )),
         }
     }
+}
+
+#[cfg(test)]
+pub(crate) async fn test_oneshot_request(
+    server: &DependencyGraphMcpServer,
+    request: rmcp::model::ClientRequest,
+) -> rmcp::model::ServerJsonRpcMessage {
+    let (transport, mut rx) = rmcp::transport::OneshotTransport::<RoleServer>::new(
+        rmcp::model::ClientJsonRpcMessage::request(request, rmcp::model::RequestId::Number(1)),
+    );
+    let running = rmcp::service::serve_directly(server.clone(), transport, None);
+    let msg = rx
+        .recv()
+        .await
+        .expect("server must emit a JSON-RPC response");
+    let _ = running.waiting().await;
+    msg
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::test_support;
+    use rmcp::model::{
+        CallToolRequest, CallToolRequestParams, ClientRequest, ErrorCode, ListToolsRequest,
+        ServerJsonRpcMessage, ServerResult,
+    };
+    use serde_json::json;
+    use std::borrow::Cow;
 
     #[tokio::test]
-    async fn test_all_21_mcp_tools_registered_with_valid_schemas() {
+    async fn test_server_handler_advertises_capabilities_tools_annotations_and_schemas() {
         let pool = test_support::test_pool().await;
-        let server = DependencyGraphMcpServer::new(pool);
-        let tools = server.list_tools();
-        assert_eq!(tools.len(), 21);
+        let server = DependencyGraphMcpServer::new(pool, Arc::new(McpConfig::default()));
 
-        let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-        for expected in [
-            "hello",
-            "app_register_dependencies",
-            "dependency_register_transitive",
-            "app_browse",
-            "app_get_dependencies",
-            "dependencies_find_common",
-            "app_delete",
-            "deployment_register",
-            "infra_upsert_node",
-            "topology_link",
-            "topology_browse",
-            "infra_delete_node",
-            "analyze_lineage",
-            "analyze_common_mode_failures",
-            "analyze_blast_radius",
-            "analyze_spof_risks",
-            "dataflow_upsert_node",
-            "dataflow_link",
-            "dataflow_register_pipeline",
-            "dataflow_browse",
-            "dataflow_delete_node",
-        ] {
-            assert!(names.contains(&expected), "Missing MCP tool '{expected}'");
-        }
+        let info = server.get_info();
+        assert_eq!(info.server_info.name, "dependency-graph-mcp");
+        assert!(info.capabilities.tools.is_some());
+        assert!(info.capabilities.prompts.is_some());
+        assert!(info.capabilities.resources.is_some());
+        assert!(info.instructions.is_some());
 
-        for tool in &tools {
-            let schema = serde_json::to_value(&tool.input_schema).unwrap();
-            assert_eq!(
-                schema["type"], "object",
-                "Tool '{}' schema must be object",
-                tool.name
-            );
-        }
+        let ServerJsonRpcMessage::Response(list_resp) = test_oneshot_request(
+            &server,
+            ClientRequest::ListToolsRequest(ListToolsRequest::default()),
+        )
+        .await
+        else {
+            panic!("expected ListToolsResponse");
+        };
+        let ServerResult::ListToolsResult(listed) = list_resp.result else {
+            panic!("expected ListToolsResult");
+        };
+        assert_eq!(listed.tools.len(), 21);
+
+        let hello = listed.tools.iter().find(|t| t.name == "hello").unwrap();
+        assert_eq!(
+            hello.annotations.as_ref().and_then(|a| a.read_only_hint),
+            Some(true)
+        );
+
+        let blast = listed
+            .tools
+            .iter()
+            .find(|t| t.name == "analyze_blast_radius")
+            .unwrap();
+        assert!(
+            blast.output_schema.is_some(),
+            "structured object tools must auto-generate outputSchema"
+        );
+        assert_eq!(
+            blast.annotations.as_ref().and_then(|a| a.read_only_hint),
+            Some(true)
+        );
+
+        let del = listed.tools.iter().find(|t| t.name == "app_delete").unwrap();
+        assert_eq!(
+            del.annotations.as_ref().and_then(|a| a.destructive_hint),
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_tool_handler_dispatches_hello_and_preserves_error_separation() {
+        let pool = test_support::test_pool().await;
+        let server = DependencyGraphMcpServer::new(pool, Arc::new(McpConfig::default()));
+
+        // Valid hello
+        let ServerJsonRpcMessage::Response(ok_msg) = test_oneshot_request(
+            &server,
+            ClientRequest::CallToolRequest(CallToolRequest::new(
+                CallToolRequestParams::new("hello")
+                    .with_arguments(json!({"name": "  Antigravity  "}).as_object().unwrap().clone()),
+            )),
+        )
+        .await
+        else {
+            panic!("expected CallToolResponse");
+        };
+        let ServerResult::CallToolResult(ok_res) = ok_msg.result else {
+            panic!("expected CallToolResult");
+        };
+        assert_eq!(ok_res.is_error, Some(false));
+        assert_eq!(
+            ok_res.content[0].as_text().unwrap().text,
+            "Hello, Antigravity!"
+        );
+
+        // Domain validation error -> CallToolResult::error (isError: true)
+        let ServerJsonRpcMessage::Response(err_msg) = test_oneshot_request(
+            &server,
+            ClientRequest::CallToolRequest(CallToolRequest::new(
+                CallToolRequestParams::new("hello")
+                    .with_arguments(json!({"name": "   "}).as_object().unwrap().clone()),
+            )),
+        )
+        .await
+        else {
+            panic!("expected CallToolResponse");
+        };
+        let ServerResult::CallToolResult(err_res) = err_msg.result else {
+            panic!("expected CallToolResult");
+        };
+        assert_eq!(err_res.is_error, Some(true));
+        assert!(
+            err_res.content[0]
+                .as_text()
+                .unwrap()
+                .text
+                .starts_with("Error: ")
+        );
+
+        // Invalid tool arguments -> CallToolResult::error (isError: true) via ToolRouter
+        let ServerJsonRpcMessage::Response(bad_msg) = test_oneshot_request(
+            &server,
+            ClientRequest::CallToolRequest(CallToolRequest::new(
+                CallToolRequestParams::new("hello")
+                    .with_arguments(json!({}).as_object().unwrap().clone()),
+            )),
+        )
+        .await
+        else {
+            panic!("expected CallToolResponse");
+        };
+        let ServerResult::CallToolResult(bad_args) = bad_msg.result else {
+            panic!("expected CallToolResult");
+        };
+        assert_eq!(bad_args.is_error, Some(true));
+
+        // Unknown tool -> JSON-RPC INVALID_PARAMS (-32602)
+        let ServerJsonRpcMessage::Error(unknown) = test_oneshot_request(
+            &server,
+            ClientRequest::CallToolRequest(CallToolRequest::new(CallToolRequestParams::new(
+                Cow::Borrowed("nonexistent_tool"),
+            ))),
+        )
+        .await
+        else {
+            panic!("expected JSON-RPC error for unknown tool");
+        };
+        assert_eq!(unknown.error.code, ErrorCode::INVALID_PARAMS);
     }
 }

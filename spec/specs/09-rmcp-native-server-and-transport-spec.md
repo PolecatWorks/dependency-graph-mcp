@@ -1,6 +1,6 @@
 # Spec 09: Native `rmcp` ServerHandler, Macro Routers & Streamable HTTP Transport Refactor
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Backend Foundations Architecture](../architecture/backend-foundations.md)
 * [MCP HTTP Interface PRD](../prds/mcp-http-interface-prd.md)

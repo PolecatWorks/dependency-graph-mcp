@@ -32,6 +32,12 @@ config:
   logLevel: "info"
   mcpEnabled: true
   mcpServerName: "dependency-graph-mcp"
+  mcpAllowedHosts:
+    - "localhost"
+    - "127.0.0.1"
+    - "::1"
+    - "dependency-graph-mcp"
+    - "dependency-graph-mcp.default.svc.cluster.local"
 
 resources:
   requests:
