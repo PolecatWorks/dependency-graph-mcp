@@ -47,10 +47,16 @@ pub struct InfraLinkInput {
     pub node_kind: String,
     /// Name of the infrastructure node (upserted idempotently).
     pub name: String,
+    /// Optional explicit environment override for the infrastructure node (defaults to the deployment's environment unless `shared: true`).
+    pub environment: Option<String>,
+    /// When true, links to a global/shared infrastructure node (`infra:<node_kind>:<name>`, `environment: null`) shared across environments.
+    pub shared: Option<bool>,
     /// Optional criticality: required (default) | optional | redundant.
     pub criticality: Option<String>,
     /// Optional redundancy: single | active-active | active-passive.
     pub redundancy: Option<String>,
+    /// Optional explicit redundancy group name for grouping independent failover pairs (stored in metadata.redundancy_group).
+    pub redundancy_group: Option<String>,
     /// Optional metadata for this edge.
     pub metadata: Option<Value>,
 }
@@ -76,6 +82,7 @@ pub struct DeploymentRegisterResult {
 pub struct InfraUpsertNodeRequest {
     pub node_kind: String,
     pub name: String,
+    /// Optional environment scope (e.g., prod, dev). Omit for global/shared infrastructure (`infra:<kind>:<name>`).
     pub environment: Option<String>,
     pub metadata: Option<Value>,
 }
@@ -97,6 +104,8 @@ pub struct TopologyLinkRequest {
     pub target_key: String,
     pub criticality: Option<String>,
     pub redundancy: Option<String>,
+    /// Optional explicit redundancy group name for grouping independent failover pairs (stored in metadata.redundancy_group).
+    pub redundancy_group: Option<String>,
     pub metadata: Option<Value>,
 }
 
@@ -203,6 +212,16 @@ pub async fn count_active_dependents(pool: &PgPool, node_id: Uuid) -> Result<i64
     Ok(count)
 }
 
+pub fn merge_redundancy_group(metadata: Option<Value>, redundancy_group: Option<&str>) -> Value {
+    let mut base = metadata.unwrap_or_else(|| json!({}));
+    if let Some(group) = redundancy_group.map(str::trim).filter(|s| !s.is_empty())
+        && let Some(obj) = base.as_object_mut()
+    {
+        obj.insert("redundancy_group".to_string(), json!(group));
+    }
+    base
+}
+
 pub async fn register_deployment(
     pool: &PgPool,
     req: DeploymentRegisterRequest,
@@ -261,12 +280,20 @@ pub async fn register_deployment(
                 return Err(GraphError::InvalidRelation(link.relation));
             }
             let kind = validate_infra_node_kind(&link.node_kind)?;
-            let target_key = infra_key(&kind, &link.name)?;
+            let target_env = if link.shared == Some(true) {
+                None
+            } else if let Some(ref explicit_env) = link.environment {
+                Some(normalize_ident(explicit_env, "environment")?)
+            } else {
+                env_norm.clone()
+            };
+            let target_key = infra_key(&kind, target_env.as_deref(), &link.name)?;
             let target_name = normalize_ident(&link.name, "name")?;
             let redundancy = validate_redundancy(link.redundancy.as_deref())?;
             let criticality =
                 resolve_criticality(link.criticality.as_deref(), redundancy.as_deref())?;
-            let edge_meta = link.metadata.unwrap_or_else(|| json!({}));
+            let edge_meta =
+                merge_redundancy_group(link.metadata, link.redundancy_group.as_deref());
 
             let target_id: Uuid = sqlx::query_scalar(
                 "INSERT INTO graph_nodes (canonical_key, layer, node_kind, name, environment) \
@@ -279,7 +306,7 @@ pub async fn register_deployment(
             .bind(&target_key)
             .bind(&kind)
             .bind(&target_name)
-            .bind(&env_norm)
+            .bind(&target_env)
             .fetch_one(&mut *tx)
             .await?;
 
@@ -318,12 +345,12 @@ pub async fn upsert_infra_node(
     req: InfraUpsertNodeRequest,
 ) -> Result<TopologyNodeRecord, GraphError> {
     let kind = validate_infra_node_kind(&req.node_kind)?;
-    let key = infra_key(&kind, &req.name)?;
-    let name = normalize_ident(&req.name, "name")?;
     let env_norm = match req.environment.as_deref() {
         Some(e) => Some(normalize_ident(e, "environment")?),
         None => None,
     };
+    let key = infra_key(&kind, env_norm.as_deref(), &req.name)?;
+    let name = normalize_ident(&req.name, "name")?;
     let meta = req.metadata.unwrap_or_else(|| json!({}));
 
     let row = sqlx::query(
@@ -375,7 +402,7 @@ pub async fn link_topology_nodes(
 
     let redundancy = validate_redundancy(req.redundancy.as_deref())?;
     let criticality = resolve_criticality(req.criticality.as_deref(), redundancy.as_deref())?;
-    let meta = req.metadata.unwrap_or_else(|| json!({}));
+    let meta = merge_redundancy_group(req.metadata, req.redundancy_group.as_deref());
 
     let source_id: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM graph_nodes WHERE canonical_key = $1")

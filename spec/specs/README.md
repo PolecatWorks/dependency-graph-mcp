@@ -19,4 +19,4 @@ This directory contains the detailed technical specifications and Test-Driven De
 * [06. Containerization, Helm Chart, Garden, CI/CD & Robot Framework Integration Tests](./06-ci-cd-container-and-robot-integration-spec.md) - `complete`
 * [08. MCP Prompts & Reference/Summary Resources](./08-mcp-prompts-and-resources-spec.md) - `complete`
 * [09. Native `rmcp` ServerHandler, Macro Routers & Streamable HTTP Transport Refactor](./09-rmcp-native-server-and-transport-spec.md) - `complete`
-* [10. Node/Edge Inspection, Single-Edge Deletion & Independent Environment Isolation / Coupling Analysis](./10-node-edge-curation-and-environment-isolation-spec.md) - `draft`
+* [10. Node/Edge Inspection, Single-Edge Deletion & Independent Environment Isolation / Coupling Analysis](./10-node-edge-curation-and-environment-isolation-spec.md) - `complete`

@@ -1,10 +1,15 @@
 use crate::analysis::{
     blast_radius::{self, AnalyzeBlastRadiusRequest, AnalyzeBlastRadiusResult},
     commonality::{self, AnalyzeCommonModeRequest, AnalyzeCommonModeResult},
+    env_coupling::{self, AnalyzeEnvironmentCouplingRequest, AnalyzeEnvironmentCouplingResult},
     lineage::{self, AnalyzeLineageRequest, AnalyzeLineageResult},
     spof::{self, AnalyzeSpofRisksRequest, AnalyzeSpofRisksResult},
 };
 use crate::graph::{
+    curation::{
+        self, EdgeDeleteRequest, EdgeDeleteResult, EdgeDetailRecord, EdgeGetRequest,
+        NodeGetRequest, NodeGetResult,
+    },
     dataflow::{
         self, DataflowBrowseRequest, DataflowDeleteNodeRequest, DataflowDeleteResult,
         DataflowLinkRequest, DataflowLinkResult, DataflowNodeRecord,
@@ -342,6 +347,56 @@ impl DependencyGraphMcpServer {
     ) -> Result<Json<DataflowDeleteResult>, McpToolError> {
         Ok(Json(dataflow::delete_dataflow_node(&self.pool, req).await?))
     }
+
+    #[tool(
+        name = "node_get",
+        description = "Inspects a single node's metadata and immediate incoming/outgoing edges with full stored relationship attributes (criticality, redundancy, redundancy_group, trigger_condition, dependency_scope, dependency_polarity, metadata).",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn node_get_tool(
+        &self,
+        Parameters(req): Parameters<NodeGetRequest>,
+    ) -> Result<Json<NodeGetResult>, McpToolError> {
+        Ok(Json(curation::get_node_with_edges(&self.pool, req).await?))
+    }
+
+    #[tool(
+        name = "edge_get",
+        description = "Inspects a single directed edge identified by (source_key, relation, target_key) with all stored attributes and timestamps.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn edge_get_tool(
+        &self,
+        Parameters(req): Parameters<EdgeGetRequest>,
+    ) -> Result<Json<EdgeDetailRecord>, McpToolError> {
+        Ok(Json(curation::get_edge(&self.pool, req).await?))
+    }
+
+    #[tool(
+        name = "edge_delete",
+        description = "Deletes a single directed edge (source_key, relation, target_key) without deleting either endpoint node. Fails with EdgeNotFound if the edge does not exist.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn edge_delete_tool(
+        &self,
+        Parameters(req): Parameters<EdgeDeleteRequest>,
+    ) -> Result<Json<EdgeDeleteResult>, McpToolError> {
+        Ok(Json(curation::delete_edge(&self.pool, req).await?))
+    }
+
+    #[tool(
+        name = "analyze_environment_coupling",
+        description = "Audits environment isolation across two or more environments (e.g., dev, staging, prod), identifying shared runtime/data/API/scheduler dependencies (and optionally software crates) plus direct or transitive environment boundary crossings.",
+        annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false)
+    )]
+    async fn analyze_environment_coupling_tool(
+        &self,
+        Parameters(req): Parameters<AnalyzeEnvironmentCouplingRequest>,
+    ) -> Result<Json<AnalyzeEnvironmentCouplingResult>, McpToolError> {
+        Ok(Json(
+            env_coupling::analyze_environment_coupling(&self.pool, req).await?,
+        ))
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -457,7 +512,7 @@ mod tests {
         let ServerResult::ListToolsResult(listed) = list_resp.result else {
             panic!("expected ListToolsResult");
         };
-        assert_eq!(listed.tools.len(), 21);
+        assert_eq!(listed.tools.len(), 25);
 
         let hello = listed.tools.iter().find(|t| t.name == "hello").unwrap();
         assert_eq!(
@@ -476,6 +531,36 @@ mod tests {
         );
         assert_eq!(
             blast.annotations.as_ref().and_then(|a| a.read_only_hint),
+            Some(true)
+        );
+
+        for ro_tool in ["node_get", "edge_get", "analyze_environment_coupling"] {
+            let tool = listed
+                .tools
+                .iter()
+                .find(|t| t.name == ro_tool)
+                .unwrap_or_else(|| panic!("missing tool {ro_tool}"));
+            assert!(
+                tool.output_schema.is_some(),
+                "{ro_tool} must auto-generate outputSchema"
+            );
+            assert_eq!(
+                tool.annotations.as_ref().and_then(|a| a.read_only_hint),
+                Some(true)
+            );
+        }
+
+        let edge_del = listed
+            .tools
+            .iter()
+            .find(|t| t.name == "edge_delete")
+            .unwrap();
+        assert!(edge_del.output_schema.is_some());
+        assert_eq!(
+            edge_del
+                .annotations
+                .as_ref()
+                .and_then(|a| a.destructive_hint),
             Some(true)
         );
 

@@ -43,6 +43,16 @@ pub struct RegisterApplicationAndTopologyArgs {
     pub environment: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AuditEnvironmentIsolationArgs {
+    /// Optional comma-separated environments to compare (e.g., prod,dev). Omit to evaluate all modeled environments.
+    pub environments: Option<String>,
+    /// Optional flag ("true" / "false") indicating whether shared software crates should be included (defaults to false).
+    pub include_software: Option<String>,
+    /// Optional enterprise domain filter (e.g., billing, finance).
+    pub domain: Option<String>,
+}
+
 fn non_empty_opt(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
 }
@@ -80,9 +90,9 @@ impl DependencyGraphMcpServer {
              2. Browse existing nodes first (`dataflow_browse`, `topology_browse`, `app_browse`) so shared SFTP servers, object stores, Kafka brokers, schedulers, APIs, deployments, and firewalls are reused instead of duplicated.\n\
              3. Separate logical data assets (`table`, `report`, `file_drop`, `record_stream`, `topic`) from hosting platforms (`sftp_server`, `object_store`, `message_broker`, `database`) via `STORED_IN` / `STREAMED_VIA`.\n\
              4. Model processing & action steps (`batch_export`, `ingest`, `split`, `enrich`, `transform`, `aggregate`, `join`, `action`, `notification`) with optional `operations` tags and `delivery_mode`.\n\
-             5. For API-driven enrichment steps, use `CALLS` to `api_endpoint` / `external_service` (or existing `deployment:*`) with explicit `criticality` (`required` for AND-blocking lookups, `optional` for graceful degradation, `redundant` for primary/fallback failover).\n\
+             5. For API-driven enrichment steps, use `CALLS` to `api_endpoint` / `external_service` (or existing `deployment:*`) with explicit `criticality` (`required` for AND-blocking lookups, `optional` for graceful degradation, `redundant` for primary/fallback failover with explicit `redundancy_group`).\n\
              6. Model timed schedules (`schedule`/`timer` -> `HOSTED_ON` `scheduler`) and action-triggered events (`EMITS` / `TRIGGERS`), marking error/alert paths with `trigger_condition: \"on_failure\"`.\n\
-             7. Persist the pipeline transactionally in one call via `dataflow_register_pipeline` using local aliases and canonical keys for cross-layer bridges (`EXECUTED_BY`, `RUNS_ON`, `ROUTES_THROUGH`), then verify with `analyze_lineage`."
+             7. Persist the pipeline transactionally in one call via `dataflow_register_pipeline` using local aliases and canonical keys for cross-layer bridges (`EXECUTED_BY`, `RUNS_ON`, `ROUTES_THROUGH`), inspect edges with `node_get` / `edge_get`, remove mistakes with `edge_delete`, and verify with `analyze_lineage`."
         );
         Ok(
             GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]).with_description(
@@ -112,11 +122,12 @@ impl DependencyGraphMcpServer {
             "Investigate the blast radius if `{failed_component}` fails.\n\
              {env_clause}\n\n\
              Follow these steps:\n\
-             1. If `{failed_component}` is not already a canonical key, resolve its exact `canonical_key` using `dataflow_browse`, `topology_browse`, or `app_browse`.\n\
+             1. If `{failed_component}` is not already a canonical key, resolve its exact `canonical_key` using `dataflow_browse`, `topology_browse`, or `app_browse`, and inspect its immediate edges with `node_get`.\n\
              2. Run `analyze_blast_radius` with `failed_node_keys: [\"<canonical_key>\"]` and inspect `analyze_lineage` (direction: `dependents`) for full reachability.\n\
              3. Present findings separated into:\n\
-                - **Total Outage** (`total_outage`: broken required/AND dependencies, broken joins, failed required enrichment APIs, or exhausted redundant groups)\n\
-                - **Degraded** (`degraded`: surviving redundant AZ/failover paths or failed optional enrichment lookups)\n\
+                - **Impacted Environments** (`impacted_environments`: remember `dev`, `staging`, and `prod` are independent failure domains)\n\
+                - **Total Outage** (`total_outage`: broken required/AND dependencies, broken joins, failed required enrichment APIs, or exhausted same-environment redundant groups)\n\
+                - **Degraded** (`degraded`: surviving same-environment redundant AZ/failover paths or failed optional enrichment lookups)\n\
                 - **Activated Failure Handlers** (`activated_failure_handlers`: `on_failure` alerting/remediation actions that fire rather than break)\n\
                 - **Feedback Loops** (`feedback_loops`, if any)\n\
              4. Cite exact provenance paths explaining why each application, report, stream, or triggered action is affected."
@@ -149,13 +160,45 @@ impl DependencyGraphMcpServer {
              Follow these steps:\n\
              1. Read `depgraph://graph/summary` to understand current inventory across layers and domains.\n\
              2. Run `analyze_spof_risks` (applying environment/domain filters if specified) to rank the highest-concentration non-redundant bottlenecks across crates, infrastructure (WAF/DNS/AZ/firewalls), storage/streaming platforms (SFTP/S3/Kafka), callable APIs, and schedulers.\n\
-             3. Run `analyze_common_mode_failures` on the target applications or data/action keys to retrieve concrete shared provenance paths.\n\
+             3. Run `analyze_common_mode_failures` on the target applications or data/action keys to retrieve concrete shared provenance paths, and run `analyze_environment_coupling` if auditing multiple environments.\n\
              4. Explicitly report coverage gaps from `coverage.apps_without_deployments` and `coverage.data_nodes_without_runtime_or_infra_bridge` so unmodeled layers are never mistaken for zero risk.\n\
              5. Summarize top risks with concrete mitigation recommendations (e.g., active-active redundancy, failover APIs, or decoupling shared schedulers)."
         );
         Ok(
             GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
                 .with_description("Cross-layer common-mode failure and SPOF audit workflow."),
+        )
+    }
+
+    #[prompt(
+        name = "audit_environment_isolation",
+        description = "Guided workflow to audit independence between environments (e.g., dev, staging, prod), uncover shared cross-environment dependencies, and detect environment boundary crossings."
+    )]
+    async fn audit_environment_isolation_prompt(
+        &self,
+        Parameters(args): Parameters<AuditEnvironmentIsolationArgs>,
+    ) -> Result<GetPromptResult, ErrorData> {
+        let envs = non_empty_opt(args.environments.as_deref())
+            .unwrap_or("all modeled environments (auto-discovered)");
+        let include_sw = non_empty_opt(args.include_software.as_deref()).unwrap_or("false");
+        let domain = non_empty_opt(args.domain.as_deref()).unwrap_or("all");
+        let text = format!(
+            "Audit environment isolation and cross-environment coupling.\n\
+             Environments: {envs}\n\
+             Include software layer: {include_sw}\n\
+             Domain filter: {domain}\n\n\
+             Follow these steps:\n\
+             1. Read `depgraph://graph/summary` to see which environments are currently modeled.\n\
+             2. Run `analyze_environment_coupling` (setting `environments`, `include_software`, and `domains` as requested) to identify:\n\
+                - **Shared Cross-Environment Dependencies** (e.g., shared firewalls, WAFs, clusters, SFTP servers, Kafka brokers, callable APIs, or schedulers creating noisy-neighbor or blast-radius bleed risk across `dev`/`staging`/`prod`).\n\
+                - **Environment Boundary Crossings** (direct or transitive paths where one environment such as `prod` depends on a node scoped to `dev` or `staging`).\n\
+             3. For each suspicious link, call `edge_get` or `node_get` to inspect exact edge criticality, redundancy, and metadata.\n\
+             4. Run `analyze_blast_radius` on the highest-risk shared nodes to verify which environments suffer `total_outage` vs. `degraded`.\n\
+             5. Recommend remediation (dedicated per-environment infrastructure `infra:<kind>:<env>:<name>`, or severing accidental cross-environment links via `edge_delete`)."
+        );
+        Ok(
+            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
+                .with_description("Cross-environment isolation and coupling audit workflow."),
         )
     }
 
@@ -179,9 +222,9 @@ impl DependencyGraphMcpServer {
             "Register application `{app_name}` (version `{app_version}`) and its deployment topology in environment `{environment}`.\n\n\
              Follow these steps:\n\
              1. Register direct software dependencies via `app_register_dependencies` (default ecosystem `crates.io`; specify `ecosystem` for `npm`, `pypi`, `go`, or `internal-service`) and any known transitive dependencies via `dependency_register_transitive`.\n\
-             2. Call `topology_browse` first to reuse existing shared clusters, availability zones, regions, WAFs, firewalls, load balancers, and DNS nodes.\n\
-             3. Register each deployment instance with `deployment_register` and connect multi-hop infrastructure hierarchy edges via `topology_link` (setting `redundancy` / `criticality` accurately).\n\
-             4. Verify the connected graph with `app_get_dependencies` and `analyze_lineage` on `app:{app_name}`."
+             2. Call `topology_browse` first to reuse existing shared global (`infra:<kind>:<name>`) or environment-dedicated (`infra:<kind>:{environment}:<name>`) clusters, availability zones, regions, WAFs, firewalls, load balancers, and DNS nodes.\n\
+             3. Register each deployment instance with `deployment_register` (marking cross-environment infra links `shared: true` when intentionally global) and connect multi-hop infrastructure hierarchy edges via `topology_link` (setting `redundancy` / `criticality` / `redundancy_group` accurately).\n\
+             4. Verify the connected graph with `node_get`, `app_get_dependencies`, and `analyze_lineage` on `app:{app_name}`."
         );
         Ok(
             GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
@@ -226,15 +269,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_prompt_router_lists_all_four_prompts_with_generated_arguments() {
+    async fn test_prompt_router_lists_all_five_prompts_with_generated_arguments() {
         let server = test_server().await;
         let prompts = server.list_prompts_catalog();
-        assert_eq!(prompts.len(), 4);
+        assert_eq!(prompts.len(), 5);
 
         let names: Vec<&str> = prompts.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(
             names,
             vec![
+                "audit_environment_isolation",
                 "audit_spof_and_common_mode_risks",
                 "investigate_outage_blast_radius",
                 "model_enterprise_pipeline",

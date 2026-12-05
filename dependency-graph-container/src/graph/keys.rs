@@ -57,10 +57,23 @@ pub fn deployment_key(name: &str) -> Result<String, GraphError> {
     Ok(format!("deployment:{norm}"))
 }
 
-pub fn infra_key(node_kind: &str, name: &str) -> Result<String, GraphError> {
+/// Canonical key for infrastructure nodes:
+/// - Environment-dedicated (`environment = Some(env)`): `infra:<node_kind>:<environment>:<name>`
+/// - Global / shared across environments (`environment = None`): `infra:<node_kind>:<name>`
+pub fn infra_key(
+    node_kind: &str,
+    environment: Option<&str>,
+    name: &str,
+) -> Result<String, GraphError> {
     let kind = normalize_ident(node_kind, "node_kind")?;
     let norm = normalize_ident(name, "name")?;
-    Ok(format!("infra:{kind}:{norm}"))
+    match environment {
+        Some(env) => {
+            let env_norm = normalize_ident(env, "environment")?;
+            Ok(format!("infra:{kind}:{env_norm}:{norm}"))
+        }
+        None => Ok(format!("infra:{kind}:{norm}")),
+    }
 }
 
 /// Fixed-position canonical key for enterprise `data`, `processing`, and `event` nodes:
@@ -110,9 +123,14 @@ mod tests {
             "deployment:depgraph-prod-eu"
         );
         assert_eq!(
-            infra_key("WAF", "Cloudflare Prod").unwrap(),
-            "infra:waf:cloudflare-prod"
+            infra_key("WAF", None, "Cloudflare Global").unwrap(),
+            "infra:waf:cloudflare-global"
         );
+        let prod_fw = infra_key("Firewall", Some("Prod"), "Egress FW").unwrap();
+        let dev_fw = infra_key("Firewall", Some("Dev"), "Egress FW").unwrap();
+        assert_eq!(prod_fw, "infra:firewall:prod:egress-fw");
+        assert_eq!(dev_fw, "infra:firewall:dev:egress-fw");
+        assert_ne!(prod_fw, dev_fw);
     }
 
     #[test]

@@ -58,4 +58,4 @@ Cleanup Suite 04 Fixtures
     END
     Run Keyword And Ignore Error    Mcp Call Tool    app_delete    {"app_name": "robot-cust-api"}
     Run Keyword And Ignore Error    Mcp Call Tool    infra_delete_node    {"canonical_key": "deployment:robot-cust-api-prod", "force": true}
-    Run Keyword And Ignore Error    Mcp Call Tool    infra_delete_node    {"canonical_key": "infra:firewall:robot-egress-fw", "force": true}
+    Run Keyword And Ignore Error    Mcp Call Tool    infra_delete_node    {"canonical_key": "infra:firewall:prod:robot-egress-fw", "force": true}

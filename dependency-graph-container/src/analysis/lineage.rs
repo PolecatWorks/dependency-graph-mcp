@@ -154,11 +154,8 @@ pub fn traverse_from(
                 edge.dependent_id
             };
 
-            // Avoid immediate 2-node bounce across the structural DEPLOYED_AS bridge
-            if edge.is_deployment_bridge && parent_id == Some(next_id) {
-                continue;
-            }
-            if came_via_bridge && edge.is_deployment_bridge && parent_id == Some(next_id) {
+            // Avoid bouncing across or hopping between sibling deployments via the structural DEPLOYED_AS bridge
+            if edge.is_deployment_bridge && (came_via_bridge || parent_id == Some(next_id)) {
                 continue;
             }
 

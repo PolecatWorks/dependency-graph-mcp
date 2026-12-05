@@ -65,6 +65,8 @@ pub struct NormalizedGraphEdge {
     pub is_failure_trigger: bool,
     pub is_deployment_bridge: bool,
     pub is_software_to_deployment: bool,
+    /// Environment bucket of the target deployment on `DEPLOYED_AS` availability-rollup edges.
+    pub deployment_env: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -145,13 +147,22 @@ impl GraphSnapshot {
         .fetch_all(pool)
         .await?;
 
-        // Count deployments per app_version so multi-deployment app_versions automatically use OR redundancy.
-        let mut deployments_per_app_version: HashMap<Uuid, usize> = HashMap::new();
+        // Count deployments per (app_version_id, environment) so OR redundancy applies strictly
+        // within the same environment—dev/staging deployments never mask a prod outage.
+        let mut deployments_per_app_version_env: HashMap<(Uuid, String), usize> = HashMap::new();
         for row in &edge_rows {
             let relation: String = row.get("relation");
             if relation == "DEPLOYED_AS" {
                 let source_id: Uuid = row.get("source_id");
-                *deployments_per_app_version.entry(source_id).or_insert(0) += 1;
+                let target_id: Uuid = row.get("target_id");
+                let env_bucket = nodes
+                    .get(&target_id)
+                    .and_then(|n| n.environment.as_deref())
+                    .unwrap_or("default")
+                    .to_string();
+                *deployments_per_app_version_env
+                    .entry((source_id, env_bucket))
+                    .or_insert(0) += 1;
             }
         }
 
@@ -180,26 +191,37 @@ impl GraphSnapshot {
                     .map(|n| n.node_kind.as_str())
                     .unwrap_or("unknown");
 
-                let (criticality, redundancy_group) = if ne.is_deployment_bridge {
+                let (criticality, redundancy_group, deployment_env) = if ne.is_deployment_bridge {
                     if ne.is_software_to_deployment {
-                        (EdgeCriticality::Required, "software_version".to_string())
+                        (
+                            EdgeCriticality::Required,
+                            "software_version".to_string(),
+                            None,
+                        )
                     } else {
-                        let dep_count = deployments_per_app_version
-                            .get(&ne.dependent_id)
+                        let env_bucket = nodes
+                            .get(&ne.dependency_id)
+                            .and_then(|n| n.environment.as_deref())
+                            .unwrap_or("default")
+                            .to_string();
+                        let dep_count = deployments_per_app_version_env
+                            .get(&(ne.dependent_id, env_bucket.clone()))
                             .copied()
                             .unwrap_or(1);
-                        if dep_count > 1 {
-                            (EdgeCriticality::Redundant, "deployed_as".to_string())
+                        let group = format!("deployed_as:{env_bucket}");
+                        let crit = if dep_count > 1 {
+                            EdgeCriticality::Redundant
                         } else {
-                            (EdgeCriticality::Required, "deployed_as".to_string())
-                        }
+                            EdgeCriticality::Required
+                        };
+                        (crit, group, Some(env_bucket))
                     }
                 } else {
                     let crit = EdgeCriticality::from_db(&raw_crit, redundancy.as_deref());
                     let grp = explicit_group
                         .clone()
                         .unwrap_or_else(|| format!("{relation}:{target_kind}"));
-                    (crit, grp)
+                    (crit, grp, None)
                 };
 
                 let edge = NormalizedGraphEdge {
@@ -213,6 +235,7 @@ impl GraphSnapshot {
                     is_failure_trigger,
                     is_deployment_bridge: ne.is_deployment_bridge,
                     is_software_to_deployment: ne.is_software_to_deployment,
+                    deployment_env,
                 };
 
                 deps_of

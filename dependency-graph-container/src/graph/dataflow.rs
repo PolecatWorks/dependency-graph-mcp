@@ -1,6 +1,8 @@
 use crate::graph::error::GraphError;
 use crate::graph::keys::{dataflow_key, normalize_ident};
-use crate::graph::topology::{count_active_dependents, resolve_criticality, validate_redundancy};
+use crate::graph::topology::{
+    count_active_dependents, merge_redundancy_group, resolve_criticality, validate_redundancy,
+};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -235,6 +237,8 @@ pub struct DataflowLinkRequest {
     pub target_key: String,
     pub criticality: Option<Criticality>,
     pub redundancy: Option<String>,
+    /// Optional explicit redundancy group name for grouping independent failover pairs (stored in metadata.redundancy_group).
+    pub redundancy_group: Option<String>,
     pub trigger_condition: Option<TriggerCondition>,
     pub metadata: Option<Value>,
 }
@@ -272,6 +276,8 @@ pub struct PipelineLinkSpec {
     pub target: String,
     pub criticality: Option<Criticality>,
     pub redundancy: Option<String>,
+    /// Optional explicit redundancy group name for grouping independent failover pairs (stored in metadata.redundancy_group).
+    pub redundancy_group: Option<String>,
     pub trigger_condition: Option<TriggerCondition>,
     pub metadata: Option<Value>,
 }
@@ -413,7 +419,7 @@ pub async fn link_dataflow_nodes(
     let criticality =
         resolve_criticality(req.criticality.map(|c| c.as_str()), redundancy.as_deref())?;
     let trigger_cond = req.trigger_condition.map(|tc| tc.as_str().to_string());
-    let meta = req.metadata.unwrap_or_else(|| json!({}));
+    let meta = merge_redundancy_group(req.metadata, req.redundancy_group.as_deref());
 
     let source_id: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM graph_nodes WHERE canonical_key = $1")
@@ -565,7 +571,7 @@ pub async fn register_pipeline(
         let criticality =
             resolve_criticality(link.criticality.map(|c| c.as_str()), redundancy.as_deref())?;
         let trigger_cond = link.trigger_condition.map(|tc| tc.as_str().to_string());
-        let meta = link.metadata.clone().unwrap_or_else(|| json!({}));
+        let meta = merge_redundancy_group(link.metadata.clone(), link.redundancy_group.as_deref());
 
         let _ = target_key; // kept for clarity & symmetry
         sqlx::query(
@@ -775,6 +781,7 @@ mod tests {
             target: target.to_string(),
             criticality,
             redundancy: None,
+            redundancy_group: None,
             trigger_condition,
             metadata: None,
         }
@@ -1037,7 +1044,7 @@ mod tests {
                 plink(
                     "airflow",
                     DataflowRelation::RunsOn,
-                    "infra:cluster:ops-eu",
+                    "infra:cluster:prod:ops-eu",
                     None,
                     None,
                 ),
@@ -1074,7 +1081,7 @@ mod tests {
                 plink(
                     "sftp_srv",
                     DataflowRelation::RoutesThrough,
-                    "infra:firewall:egress-fw-1",
+                    "infra:firewall:prod:egress-fw-1",
                     None,
                     None,
                 ),
@@ -1139,7 +1146,7 @@ mod tests {
                 plink(
                     "fx_api",
                     DataflowRelation::RoutesThrough,
-                    "infra:firewall:egress-fw-1",
+                    "infra:firewall:prod:egress-fw-1",
                     None,
                     None,
                 ),
@@ -1270,7 +1277,7 @@ mod tests {
             cust_api_key.as_str(),
             fx_api_key.as_str(),
             "dep:crates.io:openssl@3.0.12",
-            "infra:firewall:egress-fw-1",
+            "infra:firewall:prod:egress-fw-1",
         ] {
             assert!(
                 dep_keys.contains(&expected),
@@ -1364,7 +1371,7 @@ mod tests {
         let fw_blast = simulate_failure_blast_radius(
             &pool,
             AnalyzeBlastRadiusRequest {
-                failed_node_keys: vec!["infra:firewall:egress-fw-1".to_string()],
+                failed_node_keys: vec!["infra:firewall:prod:egress-fw-1".to_string()],
                 layers: None,
                 domains: None,
                 environment: None,
@@ -1402,7 +1409,7 @@ mod tests {
             .collect();
         assert!(shared.contains(&res1.resolved_keys["sched"].as_str()));
         assert!(shared.contains(&res1.resolved_keys["airflow"].as_str()));
-        assert!(shared.contains(&"infra:cluster:ops-eu"));
+        assert!(shared.contains(&"infra:cluster:prod:ops-eu"));
 
         // 9. SPOF coverage reports unbridged data platforms/jobs (e.g., kafka-prod-eu, s3-enterprise-lake)
         let spofs = rank_common_mode_risks(

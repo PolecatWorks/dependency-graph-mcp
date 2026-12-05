@@ -1,5 +1,6 @@
 pub mod blast_radius;
 pub mod commonality;
+pub mod env_coupling;
 pub mod error;
 pub mod graph_view;
 pub mod lineage;
@@ -83,7 +84,7 @@ mod tests {
         .await
         .unwrap();
 
-        // 2. Build infrastructure hierarchy
+        // 2. Build infrastructure hierarchy (all prod-scoped)
         for (kind, name) in [
             ("cluster", "prod-k8s-a"),
             ("cluster", "prod-k8s-b"),
@@ -111,31 +112,39 @@ mod tests {
 
         for (src, rel, tgt) in [
             (
-                "infra:cluster:prod-k8s-a",
+                "infra:cluster:prod:prod-k8s-a",
                 "LOCATED_IN",
-                "infra:zone:eu-west-1a",
+                "infra:zone:prod:eu-west-1a",
             ),
             (
-                "infra:cluster:prod-k8s-b",
+                "infra:cluster:prod:prod-k8s-b",
                 "LOCATED_IN",
-                "infra:zone:eu-west-1b",
+                "infra:zone:prod:eu-west-1b",
             ),
-            ("infra:zone:eu-west-1a", "PART_OF", "infra:region:eu-west-1"),
-            ("infra:zone:eu-west-1b", "PART_OF", "infra:region:eu-west-1"),
             (
-                "infra:region:eu-west-1",
+                "infra:zone:prod:eu-west-1a",
+                "PART_OF",
+                "infra:region:prod:eu-west-1",
+            ),
+            (
+                "infra:zone:prod:eu-west-1b",
+                "PART_OF",
+                "infra:region:prod:eu-west-1",
+            ),
+            (
+                "infra:region:prod:eu-west-1",
                 "PROVIDED_BY",
-                "infra:cloud_provider:aws",
+                "infra:cloud_provider:prod:aws",
             ),
             (
-                "infra:load_balancer:prod-alb",
+                "infra:load_balancer:prod:prod-alb",
                 "PROTECTED_BY",
-                "infra:waf:cloudflare-prod",
+                "infra:waf:prod:cloudflare-prod",
             ),
             (
-                "infra:waf:cloudflare-prod",
+                "infra:waf:prod:cloudflare-prod",
                 "RESOLVED_BY",
-                "infra:dns:route53",
+                "infra:dns:prod:route53",
             ),
         ] {
             link_topology_nodes(
@@ -146,6 +155,7 @@ mod tests {
                     target_key: tgt.to_string(),
                     criticality: None,
                     redundancy: None,
+                    redundancy_group: None,
                     metadata: None,
                 },
             )
@@ -167,16 +177,22 @@ mod tests {
                         relation: "RUNS_ON".to_string(),
                         node_kind: "cluster".to_string(),
                         name: "prod-k8s-a".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                     InfraLinkInput {
                         relation: "EXPOSED_VIA".to_string(),
                         node_kind: "load_balancer".to_string(),
                         name: "prod-alb".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                 ]),
@@ -198,16 +214,22 @@ mod tests {
                         relation: "RUNS_ON".to_string(),
                         node_kind: "cluster".to_string(),
                         name: "prod-k8s-b".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                     InfraLinkInput {
                         relation: "EXPOSED_VIA".to_string(),
                         node_kind: "load_balancer".to_string(),
                         name: "prod-alb".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                 ]),
@@ -230,16 +252,22 @@ mod tests {
                         relation: "RUNS_ON".to_string(),
                         node_kind: "cluster".to_string(),
                         name: "prod-k8s-a".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                     InfraLinkInput {
                         relation: "EXPOSED_VIA".to_string(),
                         node_kind: "load_balancer".to_string(),
                         name: "prod-alb".to_string(),
+                        environment: None,
+                        shared: None,
                         criticality: None,
                         redundancy: Some("single".to_string()),
+                        redundancy_group: None,
                         metadata: None,
                     },
                 ]),
@@ -252,7 +280,7 @@ mod tests {
         let az_blast = simulate_failure_blast_radius(
             &pool,
             AnalyzeBlastRadiusRequest {
-                failed_node_keys: vec!["infra:zone:eu-west-1a".to_string()],
+                failed_node_keys: vec!["infra:zone:prod:eu-west-1a".to_string()],
                 layers: None,
                 domains: None,
                 environment: None,
@@ -288,7 +316,7 @@ mod tests {
         let waf_blast = simulate_failure_blast_radius(
             &pool,
             AnalyzeBlastRadiusRequest {
-                failed_node_keys: vec!["infra:waf:cloudflare-prod".to_string()],
+                failed_node_keys: vec!["infra:waf:prod:cloudflare-prod".to_string()],
                 layers: None,
                 domains: None,
                 environment: None,
@@ -331,9 +359,9 @@ mod tests {
             .map(|s| s.canonical_key.as_str())
             .collect();
         assert!(shared_keys.contains(&"dep:crates.io:axum@0.8.9"));
-        assert!(shared_keys.contains(&"infra:waf:cloudflare-prod"));
-        assert!(shared_keys.contains(&"infra:dns:route53"));
-        assert!(shared_keys.contains(&"infra:cloud_provider:aws"));
+        assert!(shared_keys.contains(&"infra:waf:prod:cloudflare-prod"));
+        assert!(shared_keys.contains(&"infra:dns:prod:route53"));
+        assert!(shared_keys.contains(&"infra:cloud_provider:prod:aws"));
 
         // 7. SPOF ranking puts shared non-redundant bottlenecks on top and reports unmodeled-svc coverage gap
         let spofs = rank_common_mode_risks(
@@ -355,12 +383,12 @@ mod tests {
         let waf_rank = spofs
             .risks
             .iter()
-            .position(|r| r.canonical_key == "infra:waf:cloudflare-prod")
+            .position(|r| r.canonical_key == "infra:waf:prod:cloudflare-prod")
             .unwrap();
         let az_rank = spofs
             .risks
             .iter()
-            .position(|r| r.canonical_key == "infra:zone:eu-west-1a")
+            .position(|r| r.canonical_key == "infra:zone:prod:eu-west-1a")
             .unwrap();
         assert!(waf_rank < az_rank);
 
@@ -368,7 +396,7 @@ mod tests {
         let del_err = delete_infra_node(
             &pool,
             InfraDeleteNodeRequest {
-                canonical_key: "infra:waf:cloudflare-prod".to_string(),
+                canonical_key: "infra:waf:prod:cloudflare-prod".to_string(),
                 force: Some(false),
             },
         )
@@ -378,7 +406,7 @@ mod tests {
         let del_ok = delete_infra_node(
             &pool,
             InfraDeleteNodeRequest {
-                canonical_key: "infra:waf:cloudflare-prod".to_string(),
+                canonical_key: "infra:waf:prod:cloudflare-prod".to_string(),
                 force: Some(true),
             },
         )

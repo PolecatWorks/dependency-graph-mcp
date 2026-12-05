@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["result"], json!({}));
 
-        // 4. tools/list -> 21 tools with inputSchema, annotations, and outputSchema
+        // 4. tools/list -> 25 tools with inputSchema, annotations, and outputSchema
         let (status, body) = post_mcp(
             &app,
             "/api/dependency-graph/v1/mcp",
@@ -238,7 +238,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         let tools = body["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 21);
+        assert_eq!(tools.len(), 25);
         let hello_tool = tools.iter().find(|t| t["name"] == "hello").unwrap();
         assert_eq!(hello_tool["inputSchema"]["type"], "object");
         assert!(hello_tool["inputSchema"]["properties"]["name"].is_object());
@@ -351,7 +351,7 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 101, "method": "prompts/list", "params": {}}),
         )
         .await;
-        assert_eq!(list["result"]["prompts"].as_array().unwrap().len(), 4);
+        assert_eq!(list["result"]["prompts"].as_array().unwrap().len(), 5);
 
         // prompts/get valid parameterized prompt
         let (_, rendered) = post_mcp(
@@ -450,5 +450,181 @@ mod tests {
         )
         .await;
         assert_eq!(missing_res["error"]["code"], -32002);
+    }
+
+    #[tokio::test]
+    async fn test_mcp_curation_and_env_coupling_over_http() {
+        let pool = test_support::test_pool().await;
+        test_support::truncate_graph(&pool).await;
+        let app = test_router().await;
+
+        // Register app + prod & dev deployments sharing a global WAF
+        let (_, reg) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 201,
+                "method": "tools/call",
+                "params": {
+                    "name": "app_register_dependencies",
+                    "arguments": {
+                        "app_name": "http-curation-app",
+                        "app_version": "1.0.0",
+                        "dependencies": []
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(reg["result"]["isError"], false);
+
+        for (dep, env) in [("http-app-prod", "prod"), ("http-app-dev", "dev")] {
+            let (_, dep_resp) = post_mcp(
+                &app,
+                "/api/dependency-graph/v1/mcp",
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 202,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "deployment_register",
+                        "arguments": {
+                            "app_name": "http-curation-app",
+                            "app_version": "1.0.0",
+                            "deployment_name": dep,
+                            "environment": env,
+                            "infrastructure_links": [
+                                {
+                                    "relation": "PROTECTED_BY",
+                                    "node_kind": "waf",
+                                    "name": "shared-waf",
+                                    "shared": true,
+                                    "criticality": "redundant",
+                                    "redundancy_group": "edge-waf"
+                                }
+                            ]
+                        }
+                    }
+                }),
+            )
+            .await;
+            assert_eq!(dep_resp["result"]["isError"], false);
+        }
+
+        // node_get
+        let (_, node_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 203,
+                "method": "tools/call",
+                "params": {
+                    "name": "node_get",
+                    "arguments": {"canonical_key": "deployment:http-app-prod"}
+                }
+            }),
+        )
+        .await;
+        assert_eq!(node_resp["result"]["isError"], false);
+        let node_sc = &node_resp["result"]["structuredContent"];
+        assert_eq!(node_sc["node"]["canonical_key"], "deployment:http-app-prod");
+        assert_eq!(
+            node_sc["outgoing_edges"][0]["redundancy_group"],
+            "edge-waf"
+        );
+
+        // edge_get
+        let (_, edge_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 204,
+                "method": "tools/call",
+                "params": {
+                    "name": "edge_get",
+                    "arguments": {
+                        "source_key": "deployment:http-app-prod",
+                        "relation": "PROTECTED_BY",
+                        "target_key": "infra:waf:shared-waf"
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(edge_resp["result"]["isError"], false);
+        assert_eq!(
+            edge_resp["result"]["structuredContent"]["criticality"],
+            "redundant"
+        );
+
+        // analyze_environment_coupling detects shared WAF
+        let (_, coupling_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 205,
+                "method": "tools/call",
+                "params": {
+                    "name": "analyze_environment_coupling",
+                    "arguments": {"environments": ["dev", "prod"]}
+                }
+            }),
+        )
+        .await;
+        assert_eq!(coupling_resp["result"]["isError"], false);
+        assert_eq!(
+            coupling_resp["result"]["structuredContent"]["isolated"],
+            false
+        );
+        assert_eq!(
+            coupling_resp["result"]["structuredContent"]["shared_dependencies"][0]["canonical_key"],
+            "infra:waf:shared-waf"
+        );
+
+        // edge_delete severs the link and leaves both nodes intact
+        let (_, del_resp) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 206,
+                "method": "tools/call",
+                "params": {
+                    "name": "edge_delete",
+                    "arguments": {
+                        "source_key": "deployment:http-app-prod",
+                        "relation": "PROTECTED_BY",
+                        "target_key": "infra:waf:shared-waf"
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(del_resp["result"]["isError"], false);
+        assert_eq!(del_resp["result"]["structuredContent"]["deleted"], true);
+
+        // Subsequent analyze_environment_coupling is now isolated=true
+        let (_, after_del) = post_mcp(
+            &app,
+            "/api/dependency-graph/v1/mcp",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 207,
+                "method": "tools/call",
+                "params": {
+                    "name": "analyze_environment_coupling",
+                    "arguments": {"environments": ["dev", "prod"]}
+                }
+            }),
+        )
+        .await;
+        assert_eq!(after_del["result"]["isError"], false);
+        assert_eq!(after_del["result"]["structuredContent"]["isolated"], true);
+
+        test_support::truncate_graph(&pool).await;
     }
 }

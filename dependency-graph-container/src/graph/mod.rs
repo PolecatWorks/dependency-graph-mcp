@@ -1,3 +1,4 @@
+pub mod curation;
 pub mod dataflow;
 pub mod error;
 pub mod keys;
