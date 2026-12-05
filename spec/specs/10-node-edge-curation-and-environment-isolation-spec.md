@@ -1,6 +1,6 @@
 # Spec 10: Node/Edge Inspection, Single-Edge Deletion & Independent Environment Isolation / Coupling Analysis
 
-**Status:** `draft`
+**Status:** `complete`
 **Derived From:**
 * [Deployment & Infrastructure Topology Graph PRD](../prds/deployment-topology-graph-prd.md)
 * [Commonality & Common-Mode Failure Risk Analysis PRD](../prds/common-mode-failure-analysis-prd.md)

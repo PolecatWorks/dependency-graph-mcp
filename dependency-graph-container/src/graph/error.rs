@@ -26,6 +26,12 @@ pub enum GraphError {
     SelfLoopNotAllowed(String),
     #[error("node not found: '{0}'")]
     NodeNotFound(String),
+    #[error("edge not found: '{source_key}' --[{relation}]--> '{target_key}'")]
+    EdgeNotFound {
+        source_key: String,
+        relation: String,
+        target_key: String,
+    },
     #[error(
         "cannot delete '{canonical_key}': {dependent_count} active dependent(s) exist (pass force=true to override)"
     )]

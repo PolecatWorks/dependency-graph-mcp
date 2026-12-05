@@ -56,12 +56,46 @@ pub struct ActivatedFailureHandler {
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct AnalyzeBlastRadiusResult {
     pub failed_node_keys: Vec<String>,
+    pub impacted_environments: Vec<String>,
     pub impacted_nodes: Vec<ImpactedNode>,
     pub impacted_applications: Vec<ImpactedNode>,
     pub activated_failure_handlers: Vec<ActivatedFailureHandler>,
     pub feedback_loops_detected: bool,
     pub feedback_loops: Vec<FeedbackLoop>,
     pub truncated: bool,
+}
+
+fn software_node_impacted_in_env(
+    snapshot: &GraphSnapshot,
+    node_id: Uuid,
+    node_kind: &str,
+    target_env: &str,
+    impact: &HashMap<Uuid, ImpactLevel>,
+) -> bool {
+    match node_kind {
+        "app_version" => snapshot.deps_of.get(&node_id).is_some_and(|edges| {
+            edges.iter().any(|e| {
+                e.is_deployment_bridge
+                    && !e.is_software_to_deployment
+                    && e.deployment_env.as_deref() == Some(target_env)
+                    && impact.contains_key(&e.dependency_id)
+            })
+        }),
+        "application" => snapshot.deps_of.get(&node_id).is_some_and(|edges| {
+            edges.iter().any(|e| {
+                e.relation == "HAS_VERSION"
+                    && impact.contains_key(&e.dependency_id)
+                    && software_node_impacted_in_env(
+                        snapshot,
+                        e.dependency_id,
+                        "app_version",
+                        target_env,
+                        impact,
+                    )
+            })
+        }),
+        _ => false,
+    }
 }
 
 pub fn evaluate_blast_radius(
@@ -77,6 +111,10 @@ pub fn evaluate_blast_radius(
             "failed_node_keys cannot be empty".to_string(),
         ]));
     }
+
+    let env_filter_norm = environment
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !e.is_empty());
 
     let mut missing = Vec::new();
     let mut failed_ids = Vec::with_capacity(failed_keys.len());
@@ -155,6 +193,14 @@ pub fn evaluate_blast_radius(
                 // Software-to-deployment bridge ONLY propagates when app_version failed directly or via software
                 if edge.is_software_to_deployment
                     && !software_or_direct_failure.contains(&edge.dependency_id)
+                {
+                    continue;
+                }
+                // When scoped to a specific environment, ignore DEPLOYED_AS availability rollups from other environments
+                if edge.is_deployment_bridge
+                    && !edge.is_software_to_deployment
+                    && let Some(ref target_env) = env_filter_norm
+                    && edge.deployment_env.as_deref() != Some(target_env.as_str())
                 {
                     continue;
                 }
@@ -266,6 +312,16 @@ pub fn evaluate_blast_radius(
 
     let mut impacted_nodes = Vec::new();
     let mut impacted_applications = Vec::new();
+    let mut env_set: BTreeSet<String> = BTreeSet::new();
+
+    for &fid in &failed_ids {
+        if let Some(node) = snapshot.nodes.get(&fid)
+            && let Some(ref env) = node.environment
+            && env_filter_norm.as_deref().is_none_or(|f| f == env.as_str())
+        {
+            env_set.insert(env.clone());
+        }
+    }
 
     for (&node_id, &lvl) in &impact {
         if initial_failed_set.contains(&node_id) {
@@ -274,8 +330,32 @@ pub fn evaluate_blast_radius(
         let Some(node) = snapshot.nodes.get(&node_id) else {
             continue;
         };
-        if !snapshot.matches_filters(node, layers, domains, environment) {
+        let env_matches = match env_filter_norm.as_deref() {
+            None => true,
+            Some(target_env) => {
+                if node.environment.as_deref() == Some(target_env) {
+                    true
+                } else if node.layer == "software"
+                    && matches!(node.node_kind.as_str(), "application" | "app_version")
+                {
+                    software_node_impacted_in_env(
+                        snapshot,
+                        node_id,
+                        &node.node_kind,
+                        target_env,
+                        &impact,
+                    )
+                } else {
+                    false
+                }
+            }
+        };
+        if !env_matches || !snapshot.matches_filters(node, layers, domains, None) {
             continue;
+        }
+
+        if let Some(ref env) = node.environment {
+            env_set.insert(env.clone());
         }
 
         let mut paths = provenance_paths.get(&node_id).cloned().unwrap_or_default();
@@ -334,6 +414,7 @@ pub fn evaluate_blast_radius(
 
     Ok(AnalyzeBlastRadiusResult {
         failed_node_keys: cleaned_keys,
+        impacted_environments: env_set.into_iter().collect(),
         impacted_nodes,
         impacted_applications,
         activated_failure_handlers,

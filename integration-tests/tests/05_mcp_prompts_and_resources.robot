@@ -11,12 +11,17 @@ MCP Prompts Discovery Rendering And Validation Work End To End
 
     ${prompts}=    Mcp List Prompts
     ${p_count}=    Get Length    ${prompts}
-    Should Be Equal As Integers    ${p_count}    4
+    Should Be Equal As Integers    ${p_count}    5
 
     ${rendered}=    Mcp Get Prompt    model_enterprise_pipeline    {"domain": "billing", "environment": "prod"}
     ${text}=    Set Variable    ${rendered['result']['messages'][0]['content']['text']}
     Should Contain    ${text}    billing
     Should Contain    ${text}    dataflow_register_pipeline
+
+    ${env_prompt}=    Mcp Get Prompt    audit_environment_isolation    {"environments": "dev,prod"}
+    ${env_text}=    Set Variable    ${env_prompt['result']['messages'][0]['content']['text']}
+    Should Contain    ${env_text}    analyze_environment_coupling
+    Should Contain    ${env_text}    edge_delete
 
     ${missing_arg}=    Mcp Get Prompt    investigate_outage_blast_radius    {}
     Should Be Equal As Integers    ${missing_arg['error']['code']}    -32602

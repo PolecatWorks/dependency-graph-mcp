@@ -16,7 +16,7 @@ MCP Handshake Discovery Ping And Hello Tool Work End To End
 
     ${tools}=    Mcp List Tools
     ${count}=    Get Length    ${tools}
-    Should Be Equal As Integers    ${count}    21
+    Should Be Equal As Integers    ${count}    25
 
     ${hello_args}=    Evaluate    {"name": " " * 2 + "Robot" + " " * 2}
     ${hello_ok}=    Mcp Call Tool    hello    ${hello_args}

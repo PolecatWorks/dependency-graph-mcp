@@ -66,26 +66,29 @@ const MODELING_GUIDE_MD: &str = r#"# Dependency Graph MCP — Modeling Guide
 - Application: `app:<name>`
 - Application Version: `app_version:<name>@<version>`
 - Software Dependency: `dep:<ecosystem>:<name>@<version>` (default ecosystem: `crates.io`)
-- Deployment: `deployment:<name>`
-- Infrastructure: `infra:<node_kind>:<name>`
+- Deployment: `deployment:<name>` (carries `environment`, e.g., `prod`, `dev`)
+- Infrastructure (environment-dedicated): `infra:<node_kind>:<environment>:<name>`
+- Infrastructure (global / shared across environments, `environment: null`): `infra:<node_kind>:<name>`
 - Enterprise Data / Processing / Event (fixed-position): `<layer>:<node_kind>:<domain_or_default>:<env_or_default>:<name>`
 
 ## 3. Natural Relations & Dependency Polarity
 Express edges naturally; the engine normalizes dependency direction deterministically:
 - **Source depends on Target**: `READS`, `CALLS`, `STORED_IN`, `STREAMED_VIA`, `HOSTED_ON`, `EXECUTED_BY`, `DEPENDS_ON`, `RUNS_ON`, `SCHEDULED_ON`, `MEMBER_OF`, `LOCATED_IN`, `PART_OF`, `PROVIDED_BY`, `EXPOSED_VIA`, `PROTECTED_BY`, `ROUTES_THROUGH`, `ATTACHED_TO`, `RESOLVED_BY`, `USES`
 - **Target depends on Source**: `WRITES`, `EMITS`, `TRIGGERS`
-- **Dual Runtime Bridge (`DEPLOYED_AS`)**: software/crate outages on `app_version` propagate into its `deployment`(s), while multi-deployment availability rolls up with OR redundancy to `app_version`.
+- **Dual Runtime Bridge (`DEPLOYED_AS`)**: software/crate outages on `app_version` propagate into its `deployment`(s), while multi-deployment availability rolls up with OR redundancy **strictly within the same environment** (`deployed_as:<env>`). A healthy `dev` deployment never masks a `prod` outage.
 
-## 4. Failure Semantics (AND vs. OR / Optional / `on_failure`)
+## 4. Failure Semantics (AND vs. OR / Optional / `on_failure` / Environments)
 - **`required` (default / AND)**: losing *any* required input (e.g., 1 of 2 `join` inputs, or a required `CALLS` enrichment API) causes `total_outage`.
 - **`optional`**: losing an optional enrichment input or API lookup causes `degraded`.
-- **`redundant` (OR)**: losing 1 of N redundant paths (e.g., active-active AZs or primary/fallback APIs) causes `degraded`; losing all causes `total_outage`.
+- **`redundant` (OR)**: losing 1 of N redundant paths in the same `redundancy_group` causes `degraded`; losing all causes `total_outage`. Pass explicit `redundancy_group` when a node has multiple independent failover pairs of the same `(relation, node_kind)`.
 - **`trigger_condition: "on_failure"`**: excluded from outage propagation and reported separately under `activated_failure_handlers`.
+- **Independent Environments & Coupling Audits**: `dev`, `staging`, `uat`, and `prod` are independent failure domains. Use `analyze_environment_coupling` to detect shared cross-environment dependencies (firewalls, WAFs, SFTP servers, brokers, schedulers, APIs) and direct/transitive environment boundary crossings.
 
 ## 5. Best Practices for Assistants
 - **Browse before creating** (`dataflow_browse`, `topology_browse`, `app_browse`) so shared SFTP servers, brokers, schedulers, firewalls, and APIs are reused.
+- **Inspect and curate granularly**: use `node_get` and `edge_get` to inspect exact edge criticality, redundancy, and trigger metadata before editing, and `edge_delete` to remove a single mistaken or retired edge without deleting endpoint nodes.
 - **Prefer `dataflow_register_pipeline`** for multi-step enterprise flows so all nodes and links commit atomically in one transaction.
-- **Keep read/query operations in tools**: use `analyze_lineage`, `analyze_blast_radius`, `analyze_common_mode_failures`, and `analyze_spof_risks` for parameterized analysis.
+- **Keep read/query operations in tools**: use `analyze_lineage`, `analyze_blast_radius`, `analyze_common_mode_failures`, `analyze_environment_coupling`, and `analyze_spof_risks` for parameterized analysis.
 "#;
 
 pub fn build_taxonomy_json() -> Value {
@@ -125,7 +128,8 @@ pub fn build_taxonomy_json() -> Value {
             "app_version": "app_version:<name>@<version>",
             "dependency": "dep:<ecosystem>:<name>@<version>",
             "deployment": "deployment:<name>",
-            "infrastructure": "infra:<node_kind>:<name>",
+            "infrastructure_env_dedicated": "infra:<node_kind>:<environment>:<name>",
+            "infrastructure_global_shared": "infra:<node_kind>:<name>",
             "data_processing_event": "<layer>:<node_kind>:<domain_or_default>:<env_or_default>:<name>"
         }
     })

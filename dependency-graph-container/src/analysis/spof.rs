@@ -157,12 +157,16 @@ pub async fn rank_common_mode_risks(
         {
             continue;
         }
-        if !snapshot.matches_filters(
-            node,
-            layer_filter.as_ref(),
-            domain_filter.as_ref(),
-            req.environment.as_deref(),
-        ) {
+        let candidate_env_ok = match req.environment.as_deref().map(str::trim) {
+            Some(env_req) if !env_req.is_empty() => match node.environment.as_deref() {
+                Some(e) => e.eq_ignore_ascii_case(env_req),
+                None => true,
+            },
+            _ => true,
+        };
+        if !candidate_env_ok
+            || !snapshot.matches_filters(node, layer_filter.as_ref(), domain_filter.as_ref(), None)
+        {
             continue;
         }
 
