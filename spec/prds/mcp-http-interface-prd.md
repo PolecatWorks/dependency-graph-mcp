@@ -57,14 +57,16 @@ sequenceDiagram
 ```
 
 ### Key Capabilities
-- **Standard MCP over HTTP Lifecycle**: Support stateless HTTP JSON-RPC 2.0 handshakes (`initialize`, `notifications/initialized`, `ping`), dynamic tool discovery (`tools/list`) with self-describing input schemas, and structured tool execution (`tools/call`).
+- **Standard MCP over HTTP Lifecycle**: Support stateless HTTP JSON-RPC 2.0 handshakes (`initialize`, `notifications/initialized`, `ping`), dynamic discovery and execution across **tools** (`tools/list`, `tools/call`), **prompts** (`prompts/list`, `prompts/get`), and **resources** (`resources/list`, `resources/read`).
 - **Connectivity Smoke Test**: Provide a lightweight baseline greeting/echo tool so chat clients and integration suites can verify end-to-end MCP connectivity before mutating graph state.
 - **Conversational Graph Population Tools (Atomic & Composite)**: Expose ergonomic, self-describing MCP tools for registering and managing:
   - Applications, application versions, and versioned software/service dependencies (atomic BREAD + bulk registration).
   - Deployments and infrastructure topology components (pods, hosts, clusters, zones, regions, cloud providers, networks, WAFs, filters, firewalls, load balancers, DNS, etc.) and their directed relationships.
   - Enterprise data assets, storage/streaming/orchestration platforms, callable internal/external APIs, processing/enrichment/action steps, schedules, and events — offering **both atomic curation tools** for incremental edits **and a composite transactional pipeline registration tool** so chat agents can record multi-step batch, streaming, API-enrichment, and event-triggered flows in a single call.
 - **Conversational Exploration, Lineage & Risk Analysis Tools**: Expose structured MCP tools for browsing/searching graph entities (filtered by layer, kind, domain, or environment), tracing end-to-end provenance sources and dependent blast radius, finding shared dependencies across apps or pipelines, simulating component/platform/job failure blast radius, and ranking common-mode failure / SPOF risks.
-- **Clear Agent Instructions & Self-Describing Schemas**: Return concise server instructions (including natural relation polarity and criticality conventions) and strict parameter schemas during discovery so LLM-backed chat clients reliably pick the right tools and supply valid inputs without guesswork.
+- **Guided MCP Workflow Prompts (`prompts/list`, `prompts/get`)**: Serve reusable, parameterized prompt templates directly from the MCP server so any connected chat UI or CLI agent can launch standardized multi-step workflows (modeling an enterprise data/enrichment/event pipeline, investigating an outage blast radius, auditing common-mode/SPOF risks, or registering an application's dependencies and deployment topology) without maintaining separate client-side prompt copies.
+- **Self-Served MCP Reference & Summary Resources (`resources/list`, `resources/read`)**: Serve authoritative, read-only reference resources directly from the MCP server—including a modeling & dependency-polarity guide, the canonical node-kind and relation taxonomy, a worked enterprise pipeline example, and a live read-only graph inventory summary (counts by layer and domain)—so assistants stay grounded in exact server conventions.
+- **Clear Agent Instructions & Self-Describing Schemas**: Return concise server instructions (including natural relation polarity, criticality conventions, and pointers to available prompts/resources) and strict parameter schemas during discovery so LLM-backed chat clients reliably pick the right tools and supply valid inputs without guesswork.
 
 ---
 
@@ -72,9 +74,10 @@ sequenceDiagram
 
 ### Behavioral Invariants
 - **Stateless HTTP Transport**: Each MCP HTTP request is self-contained without requiring sticky server-side SSE sessions, enabling clean horizontal scaling and simple integration behind Kubernetes/Istio gateways.
-- **Protocol vs. Tool Error Separation**: Malformed JSON-RPC requests or unknown methods return standard JSON-RPC protocol errors, whereas domain/validation/not-found failures during tool execution return structured MCP tool error responses with actionable messages so the chat model can self-correct.
-- **Deterministic Tool Outputs**: Every tool returns structured, predictable payloads grounded directly in persisted graph state so chat interfaces can cite exact entity IDs, versions, domains, criticality classifications, and provenance paths.
-- **Observability Without Noise**: All MCP invocations emit structured trace metadata (method, tool name, latency, outcome) for debugging and operations without leaking sensitive credentials.
+- **Single Source of Truth for Guidance**: Advertised capabilities (`tools`, `prompts`, `resources`) and served reference resources reflect the server's actual canonical layers, node kinds, relations, and polarity rules so client assistants never drift out of sync with server validation.
+- **Protocol vs. Tool Error Separation**: Malformed JSON-RPC requests, unknown methods, missing required prompt arguments, or unknown prompt/resource identifiers return standard JSON-RPC protocol errors, whereas domain/validation/not-found failures during tool execution return structured MCP tool error responses with actionable messages so the chat model can self-correct.
+- **Deterministic Outputs**: Every tool, prompt render, and live summary resource returns structured, predictable payloads grounded directly in persisted graph state and canonical server definitions so chat interfaces can cite exact entity IDs, versions, domains, criticality classifications, and provenance paths.
+- **Observability Without Noise**: All MCP invocations emit structured trace metadata (method, tool/prompt/resource name, latency, outcome) for debugging and operations without leaking sensitive credentials.
 
 ### Edge, Failure & Degraded States
 | Scenario | Expected User / Caller Experience |
@@ -82,8 +85,10 @@ sequenceDiagram
 | **Malformed JSON-RPC Request** | Return standard JSON-RPC invalid-request / invalid-params error with descriptive message. |
 | **Unknown Tool Name** | Return a structured MCP tool error indicating the tool is not registered so the client can re-check `tools/list`. |
 | **Invalid Tool Arguments** | Return a structured MCP tool error identifying the invalid or missing field so the chat agent can prompt the user or retry cleanly. |
-| **Empty Graph on First Query** | Return empty structured collections with helpful status rather than errors. |
-| **Database Connectivity Degraded** | Readiness probe reports unhealthy and tool calls fail fast with an explicit unavailable error. |
+| **Unknown Prompt or Missing Prompt Argument** | Return a standard JSON-RPC invalid-params error identifying the unknown prompt name or missing required argument so the client can re-check `prompts/list`. |
+| **Unknown Resource URI** | Return a standard JSON-RPC error indicating the resource URI was not found so the client can inspect `resources/list`. |
+| **Empty Graph on First Query** | Return empty structured collections (and zero-count live summary resource) with helpful status rather than errors. |
+| **Database Connectivity Degraded** | Readiness probe reports unhealthy and database-backed tool/resource calls fail fast with an explicit unavailable error, while static reference resources remain readable. |
 
 ---
 
@@ -91,9 +96,9 @@ sequenceDiagram
 
 | Metric / Benchmark | Target | How Measured |
 | :--- | :--- | :--- |
-| **MCP Protocol Compliance** | 100% pass on handshake, discovery, ping, tool call, and error-envelope tests | Automated unit & Robot Framework integration suites |
+| **MCP Protocol Compliance** | 100% pass on handshake, discovery (`tools`, `prompts`, `resources`), ping, tool call, prompt rendering, resource reads, and error-envelope tests | Automated unit & Robot Framework integration suites |
 | **Schema Clarity** | Every registered tool exposes a valid, complete Draft-07 JSON Schema | Automated schema validation tests |
-| **End-to-End Chat Usability** | A chat client can populate a multi-app software + infrastructure + enterprise data/event pipeline topology and run lineage and common-mode failure queries exclusively via MCP tools | End-to-end Robot Framework journey suite |
+| **End-to-End Chat Usability** | A chat client can discover server prompts/resources, populate a multi-app software + infrastructure + enterprise data/event pipeline topology, and run lineage and common-mode failure queries exclusively via MCP | End-to-end Robot Framework journey suite |
 
 ---
 
