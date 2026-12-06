@@ -11,6 +11,7 @@ This directory contains the foundational Product Requirements Documents that des
 * [Enterprise Data & Event Dependency Graph](./enterprise-data-flow-dependency-graph-prd.md) (`draft`)
 * [Commonality & Common-Mode Failure Risk Analysis](./common-mode-failure-analysis-prd.md) (`draft`)
 * [MCP HTTP Interface](./mcp-http-interface-prd.md) (`draft`)
+* [Reference Production Scenarios, Structured Snapshot I/O & Validation](./scenario-snapshot-and-validation-prd.md) (`draft`)
 
 ## Architecture, Platform & Related Indexes
 
