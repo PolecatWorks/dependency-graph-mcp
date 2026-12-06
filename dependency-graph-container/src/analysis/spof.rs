@@ -13,7 +13,7 @@ pub struct AnalyzeSpofRisksRequest {
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SpofRiskEntry {
     pub canonical_key: String,
     pub layer: String,
@@ -27,7 +27,7 @@ pub struct SpofRiskEntry {
     pub degraded_targets: Vec<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CoverageMetadata {
     pub total_apps_evaluated: usize,
     pub apps_without_deployments: Vec<String>,
@@ -35,7 +35,7 @@ pub struct CoverageMetadata {
     pub data_nodes_without_runtime_or_infra_bridge: Vec<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AnalyzeSpofRisksResult {
     pub risks: Vec<SpofRiskEntry>,
     pub coverage: CoverageMetadata,

@@ -32,7 +32,7 @@ pub struct AnalyzeBlastRadiusRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ImpactedNode {
     pub canonical_key: String,
     pub layer: String,
@@ -44,7 +44,7 @@ pub struct ImpactedNode {
     pub provenance_paths: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ActivatedFailureHandler {
     pub canonical_key: String,
     pub layer: String,
@@ -53,7 +53,7 @@ pub struct ActivatedFailureHandler {
     pub trigger_path: Vec<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AnalyzeBlastRadiusResult {
     pub failed_node_keys: Vec<String>,
     pub impacted_environments: Vec<String>,
