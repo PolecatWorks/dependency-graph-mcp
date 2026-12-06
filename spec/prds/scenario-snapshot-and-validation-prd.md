@@ -3,7 +3,7 @@
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-12-06`
-- **Related Specs**: Pending Spec 11 derivation
+- **Related Specs**: [11-scenario-snapshot-io-and-validation-spec.md](../specs/11-scenario-snapshot-io-and-validation-spec.md)
 - **Canonical Contracts**: [MCP HTTP Interface PRD](./mcp-http-interface-prd.md), [Backend Foundations](../architecture/backend-foundations.md)
 
 > [!NOTE]
