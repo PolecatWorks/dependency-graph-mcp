@@ -2,8 +2,8 @@
 
 - **Status**: `draft`
 - **Owner**: `PolecatWorks`
-- **Last Updated**: `2026-12-05`
-- **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md), [08-mcp-prompts-and-resources-spec.md](../specs/08-mcp-prompts-and-resources-spec.md), [09-rmcp-native-server-and-transport-spec.md](../specs/09-rmcp-native-server-and-transport-spec.md)
+- **Last Updated**: `2026-12-06`
+- **Related Specs**: [03-axum-hams-and-mcp-foundation-spec.md](../specs/03-axum-hams-and-mcp-foundation-spec.md), [04-app-dependency-graph-mcp-tools-spec.md](../specs/04-app-dependency-graph-mcp-tools-spec.md), [05-deployment-topology-and-risk-analysis-spec.md](../specs/05-deployment-topology-and-risk-analysis-spec.md), [07-enterprise-data-and-event-pipeline-spec.md](../specs/07-enterprise-data-and-event-pipeline-spec.md), [08-mcp-prompts-and-resources-spec.md](../specs/08-mcp-prompts-and-resources-spec.md), [09-rmcp-native-server-and-transport-spec.md](../specs/09-rmcp-native-server-and-transport-spec.md), [10-node-edge-curation-and-environment-isolation-spec.md](../specs/10-node-edge-curation-and-environment-isolation-spec.md)
 - **Canonical Contracts**: [Backend Foundations](../architecture/backend-foundations.md), [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md)
 
 > [!NOTE]
@@ -108,18 +108,18 @@ sequenceDiagram
 - Building a custom web chat frontend inside this repository (this service provides the MCP HTTP server that external chat interfaces and IDE agents connect to).
 - Embedding an internal LLM inference client inside the dependency graph service (reasoning and conversational UX live in the connected MCP chat client).
 - Keycloak, OIDC, or per-user HTTP authentication (the service runs locally without user auth; any credentials such as database access are supplied at startup via environment variables or secrets files).
-- Separate REST BREAD endpoints alongside MCP (HTTP surface area stays strictly minimal: connectivity check `/hello`, MCP Streamable HTTP, and HaMS health/metrics sidecar).
+- Separate per-entity REST BREAD endpoints alongside MCP (all interactive entity curation and analysis lives on MCP Streamable HTTP; non-MCP HTTP endpoints are strictly limited to connectivity check, HaMS probes, and bulk machine-to-machine **Structured Snapshot I/O** for seeding, export, and diff as defined in [Reference Production Scenarios, Structured Snapshot I/O & Validation PRD](./scenario-snapshot-and-validation-prd.md)).
 - WebSocket or stdio-only MCP transports in the initial release (stateless MCP Streamable HTTP is the primary transport).
 
 ---
 
 ## 7. Risks, Trade-offs & Open Questions
 
-- **Risks & Mitigations**: Overly granular tools can force chat agents into dozens of round-trips to populate an application's dependencies, deployment stack, or multi-step enterprise data pipeline. Mitigation: provide both atomic BREAD tools *and* ergonomic composite/bulk transactional tools (e.g., registering an application version with its dependencies or registering a multi-step data & event pipeline in one call).
+- **Risks & Mitigations**: Overly granular tools can force chat agents into dozens of round-trips to populate an application's dependencies, deployment stack, or multi-step enterprise data pipeline. Mitigation: provide both atomic BREAD tools *and* ergonomic composite/bulk transactional tools (e.g., registering an application version with its dependencies or registering a multi-step data & event pipeline in one call), while routing full-graph bulk import/export/diff to dedicated machine-to-machine Snapshot I/O endpoints so unbounded payloads stay out of LLM context windows.
 - **Key Trade-offs**: Stateless MCP Streamable HTTP (preferring direct JSON responses without server-side session state) vs. stateful persistent SSE sessions. Stateless Streamable HTTP simplifies Kubernetes/Istio horizontal scaling while remaining 100% compliant with modern MCP HTTP clients.
 - **Open Questions**:
   - [x] ~~Should authentication (e.g., Keycloak JWKS bearer token verification matching `PolecatWorks/Graphrag`) be included in the initial release?~~ **Resolved**: No — local execution without Keycloak/user auth; only startup-configured env/secrets (e.g. DB credentials) are needed.
-  - [x] ~~Should REST read/admin endpoints be exposed alongside MCP (for debugging/UI), or should HTTP surface area stay strictly minimal (`/hello`, `/mcp`, and HaMS probes)?~~ **Resolved**: Keep HTTP surface strictly minimal — `/hello`, MCP, and HaMS probes only.
+  - [x] ~~Should REST read/admin endpoints be exposed alongside MCP (for debugging/UI), or should HTTP surface area stay strictly minimal?~~ **Resolved**: Keep interactive curation and analysis strictly on MCP Streamable HTTP (no per-entity REST BREAD endpoints), while exposing minimal machine-to-machine Structured Snapshot I/O endpoints (export, bulk import, structural diff in JSON/YAML) for deterministic seeding, GitOps, and automated scenario/LLM validation.
 
 ---
 
@@ -129,6 +129,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | **MCP Chat Clients / IDE Agents** | Upstream consumer | Standard MCP Streamable HTTP (stateless JSON response mode; negotiates `2024-11-05` through `2026-07-28`) |
 | **Enterprise Data & Event Dependency Graph** | Downstream domain | [Enterprise Data & Event Dependency Graph PRD](./enterprise-data-flow-dependency-graph-prd.md) |
+| **Reference Scenarios & Snapshot I/O** | Sibling machine-to-machine boundary | [Reference Production Scenarios, Structured Snapshot I/O & Validation PRD](./scenario-snapshot-and-validation-prd.md) |
 | **Backend Foundations & Deployment** | Platform chassis | [Backend Foundations](../architecture/backend-foundations.md) |
 | **CI/CD & Container Integration** | Delivery pipeline | [CI/CD & Container Integration](../architecture/ci-cd-container-integration.md) |
 
