@@ -1,8 +1,21 @@
+use crate::scenario::{
+    error::ScenarioError,
+    model::SnapshotInput,
+    snapshot::{ExportQuery, diff_snapshot, export_snapshot, import_snapshot},
+};
 use crate::state::AppState;
-use axum::{Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 
@@ -14,24 +27,200 @@ async fn mcp_disabled_handler() -> (StatusCode, &'static str) {
     (StatusCode::SERVICE_UNAVAILABLE, "MCP server is disabled")
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct SnapshotExportParams {
+    environment: Option<String>,
+    layer: Option<String>,
+    domain: Option<String>,
+    format: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SnapshotImportParams {
+    #[serde(default)]
+    replace: bool,
+    format: Option<String>,
+}
+
+struct SnapshotHttpError(ScenarioError);
+
+impl From<ScenarioError> for SnapshotHttpError {
+    fn from(err: ScenarioError) -> Self {
+        Self(err)
+    }
+}
+
+impl IntoResponse for SnapshotHttpError {
+    fn into_response(self) -> Response {
+        let status = match self.0 {
+            ScenarioError::Database(_) => StatusCode::SERVICE_UNAVAILABLE,
+            ScenarioError::UnsupportedFormat(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ScenarioError::Json(_)
+            | ScenarioError::Yaml(_)
+            | ScenarioError::Graph(_)
+            | ScenarioError::Analysis(_)
+            | ScenarioError::InvalidScenario(_) => StatusCode::BAD_REQUEST,
+            ScenarioError::Io(_) | ScenarioError::Http(_) | ScenarioError::RemoteApi { .. } => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        (status, Json(json!({ "error": self.0.to_string() }))).into_response()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponseFormat {
+    Json,
+    Yaml,
+}
+
+fn negotiate_response_format(
+    query_format: Option<&str>,
+    headers: &HeaderMap,
+) -> Result<ResponseFormat, ScenarioError> {
+    if let Some(fmt) = query_format.map(|s| s.trim().to_lowercase()) {
+        return match fmt.as_str() {
+            "" | "json" => Ok(ResponseFormat::Json),
+            "yaml" | "yml" => Ok(ResponseFormat::Yaml),
+            other => Err(ScenarioError::UnsupportedFormat(format!(
+                "unsupported format '{other}' (expected 'json' or 'yaml')"
+            ))),
+        };
+    }
+    if let Some(accept) = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) {
+        let lower = accept.to_lowercase();
+        if (lower.contains("application/yaml")
+            || lower.contains("application/x-yaml")
+            || lower.contains("text/yaml"))
+            && !lower.contains("application/json")
+        {
+            return Ok(ResponseFormat::Yaml);
+        }
+    }
+    Ok(ResponseFormat::Json)
+}
+
+fn serialize_response<T: Serialize>(
+    value: &T,
+    format: ResponseFormat,
+) -> Result<Response, ScenarioError> {
+    match format {
+        ResponseFormat::Json => {
+            let body = serde_json::to_vec(value)?;
+            Ok((
+                StatusCode::OK,
+                [(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                )],
+                body,
+            )
+                .into_response())
+        }
+        ResponseFormat::Yaml => {
+            let body = serde_yaml::to_string(value)?;
+            Ok((
+                StatusCode::OK,
+                [(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/yaml"),
+                )],
+                body,
+            )
+                .into_response())
+        }
+    }
+}
+
+fn parse_snapshot_input(headers: &HeaderMap, body: &str) -> Result<SnapshotInput, ScenarioError> {
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/json")
+        .to_lowercase();
+    if ct.contains("yaml") || ct.contains("yml") {
+        SnapshotInput::parse_yaml(body)
+    } else if ct.contains("json") || ct.is_empty() {
+        SnapshotInput::parse_json(body)
+    } else {
+        Err(ScenarioError::UnsupportedFormat(format!(
+            "unsupported Content-Type '{ct}' (expected application/json or application/yaml)"
+        )))
+    }
+}
+
+async fn snapshot_export_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<SnapshotExportParams>,
+) -> Result<Response, SnapshotHttpError> {
+    let fmt = negotiate_response_format(params.format.as_deref(), &headers)?;
+    let query = ExportQuery {
+        environment: params.environment,
+        layer: params.layer,
+        domain: params.domain,
+    };
+    let snap = export_snapshot(&state.pool, &query).await?;
+    Ok(serialize_response(&snap, fmt)?)
+}
+
+async fn snapshot_import_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<SnapshotImportParams>,
+    body: String,
+) -> Result<Response, SnapshotHttpError> {
+    let fmt = negotiate_response_format(params.format.as_deref(), &headers)?;
+    let input = parse_snapshot_input(&headers, &body)?;
+    let result = import_snapshot(&state.pool, input, params.replace).await?;
+    Ok(serialize_response(&result, fmt)?)
+}
+
+async fn snapshot_diff_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<SnapshotExportParams>,
+    body: String,
+) -> Result<Response, SnapshotHttpError> {
+    let fmt = negotiate_response_format(params.format.as_deref(), &headers)?;
+    let input = parse_snapshot_input(&headers, &body)?;
+    let scope = ExportQuery {
+        environment: params.environment,
+        layer: params.layer,
+        domain: params.domain,
+    };
+    let result = diff_snapshot(&state.pool, input, &scope).await?;
+    Ok(serialize_response(&result, fmt)?)
+}
+
 pub fn build_router(state: AppState) -> Router {
     let prefix = state.config.api_prefix.trim_end_matches('/');
-    let prefixed_hello = if !prefix.is_empty() && prefix != "/" {
-        Some(format!("{prefix}/hello"))
-    } else {
-        None
-    };
-    let prefixed_mcp = if !prefix.is_empty() && prefix != "/" {
-        Some(format!("{prefix}/mcp"))
-    } else {
-        None
-    };
+    let has_prefix = !prefix.is_empty() && prefix != "/";
+    let prefixed_hello = has_prefix.then(|| format!("{prefix}/hello"));
+    let prefixed_mcp = has_prefix.then(|| format!("{prefix}/mcp"));
 
-    let mut router = Router::new().route("/hello", get(hello_handler));
+    let mut router = Router::new()
+        .route("/hello", get(hello_handler))
+        .route("/snapshot", get(snapshot_export_handler))
+        .route("/snapshot/import", post(snapshot_import_handler))
+        .route("/snapshot/diff", post(snapshot_diff_handler));
+
     if let Some(ref path) = prefixed_hello
         && path != "/hello"
     {
         router = router.route(path, get(hello_handler));
+    }
+    if has_prefix {
+        router = router
+            .route(&format!("{prefix}/snapshot"), get(snapshot_export_handler))
+            .route(
+                &format!("{prefix}/snapshot/import"),
+                post(snapshot_import_handler),
+            )
+            .route(
+                &format!("{prefix}/snapshot/diff"),
+                post(snapshot_diff_handler),
+            );
     }
 
     if state.config.mcp.enabled {
@@ -624,6 +813,77 @@ mod tests {
         .await;
         assert_eq!(after_del["result"]["isError"], false);
         assert_eq!(after_del["result"]["structuredContent"]["isolated"], true);
+
+        test_support::truncate_graph(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn test_snapshot_rest_import_export_diff_yaml_and_json() {
+        let pool = test_support::test_pool().await;
+        test_support::truncate_graph(&pool).await;
+        let app = test_router().await;
+
+        let scenario_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../examples/acme-finops/environment.yaml");
+        let scenario_yaml = std::fs::read_to_string(scenario_path).unwrap();
+
+        // 1. POST /snapshot/import with YAML + replace=true
+        let imp_req = Request::builder()
+            .method("POST")
+            .uri("/api/dependency-graph/v1/snapshot/import?replace=true")
+            .header("content-type", "application/yaml")
+            .body(Body::from(scenario_yaml.clone()))
+            .unwrap();
+        let imp_resp = app.clone().oneshot(imp_req).await.unwrap();
+        assert_eq!(imp_resp.status(), StatusCode::OK);
+        let imp_bytes = imp_resp.into_body().collect().await.unwrap().to_bytes();
+        let imp_json: Value = serde_json::from_slice(&imp_bytes).unwrap();
+        assert_eq!(imp_json["mode"], "scenario");
+        assert_eq!(imp_json["replaced_existing"], true);
+        assert!(imp_json["nodes_upserted"].as_u64().unwrap() >= 30);
+
+        // 2. GET /snapshot?format=yaml returns valid YAML canonical snapshot
+        let exp_req = Request::builder()
+            .method("GET")
+            .uri("/api/dependency-graph/v1/snapshot?format=yaml")
+            .body(Body::empty())
+            .unwrap();
+        let exp_resp = app.clone().oneshot(exp_req).await.unwrap();
+        assert_eq!(exp_resp.status(), StatusCode::OK);
+        assert_eq!(
+            exp_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/yaml"
+        );
+        let exp_bytes = exp_resp.into_body().collect().await.unwrap().to_bytes();
+        let exp_val: Value = serde_yaml::from_slice(&exp_bytes).unwrap();
+        assert_eq!(exp_val["format_version"], 1);
+        assert_eq!(
+            exp_val["nodes"].as_array().unwrap().len() as u64,
+            imp_json["nodes_upserted"].as_u64().unwrap()
+        );
+
+        // 3. POST /snapshot/diff against same YAML -> matches == true
+        let diff_req = Request::builder()
+            .method("POST")
+            .uri("/api/dependency-graph/v1/snapshot/diff")
+            .header("content-type", "application/yaml")
+            .body(Body::from(scenario_yaml))
+            .unwrap();
+        let diff_resp = app.clone().oneshot(diff_req).await.unwrap();
+        assert_eq!(diff_resp.status(), StatusCode::OK);
+        let diff_bytes = diff_resp.into_body().collect().await.unwrap().to_bytes();
+        let diff_json: Value = serde_json::from_slice(&diff_bytes).unwrap();
+        assert_eq!(diff_json["matches"], true);
+
+        // 4. Malformed payload returns 400 Bad Request (never 200 OK error)
+        let bad_req = Request::builder()
+            .method("POST")
+            .uri("/api/dependency-graph/v1/snapshot/import")
+            .header("content-type", "application/json")
+            .body(Body::from("{not valid json"))
+            .unwrap();
+        let bad_resp = app.clone().oneshot(bad_req).await.unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
 
         test_support::truncate_graph(&pool).await;
     }

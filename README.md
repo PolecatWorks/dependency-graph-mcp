@@ -135,6 +135,9 @@ By default, the primary Axum service listens on `http://127.0.0.1:8080` and moun
 | :--- | :--- | :--- | :--- |
 | `GET` | `/hello` (and `${api_prefix}/hello`) | `200 OK` | Connectivity and routing sanity check. |
 | `POST` | `${api_prefix}/mcp` (and `/mcp`, `/api/v1/mcp`) | `200 OK` / `202 Accepted` | Native `rmcp` stateless Streamable HTTP endpoint supporting protocol negotiation (`2024-11-05`–`2026-07-28`), `initialize`, `notifications/initialized`, `ping`, `tools/*`, `prompts/*`, and `resources/*`. |
+| `GET` | `${api_prefix}/snapshot` (and `/snapshot`) | `200 OK` | Exports a deterministic canonical graph snapshot in `application/json` or `application/yaml` (`?format=yaml\|json`, optional `environment`, `layer`, `domain` filters). |
+| `POST` | `${api_prefix}/snapshot/import` (and `/snapshot/import`) | `200 OK` | Transactionally imports a domain-style scenario YAML/JSON or canonical snapshot (`?replace=true\|false`, defaults to additive upsert). |
+| `POST` | `${api_prefix}/snapshot/diff` (and `/snapshot/diff`) | `200 OK` | Non-mutating structural diff comparing a submitted scenario/snapshot against the live graph (missing/extra nodes & edges, reversed edges, attribute mismatches). |
 
 #### Example: MCP Handshake & Tool Discovery
 
@@ -290,7 +293,22 @@ make dev
 make watch
 ```
 
-### 3. Container & Kubernetes Workflows
+### 3. Reference Production Scenario & LLM-via-MCP Evaluation
+
+The repository ships with a realistic multi-environment production scenario (**Acme FinOps**: multi-AZ `prod` + `dev` across all 6 layers) in [`examples/acme-finops/`](./examples/acme-finops/README.md):
+
+```bash
+# Deterministic Path: Seed Acme FinOps YAML via REST Snapshot I/O & verify (structural diff + 8 behavioral assertions)
+make scenario-seed
+make scenario-check
+make scenario-export
+
+# LLM-via-MCP Path: Generate/refresh multi-turn Markdown prompt pack, feed to Gemini/Claude over MCP, then grade!
+make scenario-prompts
+make scenario-check-behavioral
+```
+
+### 4. Container & Kubernetes Workflows
 
 ```bash
 # Build local Docker image (multi-stage cargo-chef)

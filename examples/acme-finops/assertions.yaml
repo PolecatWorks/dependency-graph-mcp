@@ -1,0 +1,105 @@
+blast_radius:
+  - name: prod-az-a-outage-degrades-billing-and-takes-down-customer-api
+    failed_node_keys:
+      - infra:zone:prod:eu-west-1a
+    expected_impacted_environments:
+      - prod
+    expected_impacts:
+      app:billing-api: degraded
+      app:customer-api: total_outage
+      data:report:finance:prod:daily-revenue-summary: total_outage
+      processing:action:finance:prod:post-gl-journal: total_outage
+    expected_absent:
+      - deployment:billing-dev
+      - deployment:customer-dev
+      - app:orders-api
+      - processing:notification:finance:prod:pagerduty-finops
+    expected_activated_handlers:
+      - processing:notification:finance:prod:pagerduty-finops
+
+  - name: single-fx-provider-failure-only-degrades-enrichment
+    failed_node_keys:
+      - data:external_service:external:prod:fx-rates-primary
+    expected_impacts:
+      processing:enrich:billing:prod:invoice-enrich: degraded
+      data:report:finance:prod:daily-revenue-summary: degraded
+      processing:action:finance:prod:post-gl-journal: degraded
+    expected_absent:
+      - processing:notification:finance:prod:pagerduty-finops
+
+  - name: dual-fx-provider-failure-causes-total-outage-and-activates-pager
+    failed_node_keys:
+      - data:external_service:external:prod:fx-rates-primary
+      - data:external_service:external:prod:fx-rates-secondary
+    expected_impacts:
+      processing:enrich:billing:prod:invoice-enrich: total_outage
+      data:report:finance:prod:daily-revenue-summary: total_outage
+      processing:action:finance:prod:post-gl-journal: total_outage
+    expected_absent:
+      - processing:notification:finance:prod:pagerduty-finops
+    expected_activated_handlers:
+      - processing:notification:finance:prod:pagerduty-finops
+
+  - name: optional-fraud-api-failure-only-degrades-enrichment
+    failed_node_keys:
+      - data:external_service:external:prod:fraud-score-api
+    expected_impacts:
+      processing:enrich:billing:prod:invoice-enrich: degraded
+      data:report:finance:prod:daily-revenue-summary: degraded
+    expected_absent:
+      - app:billing-api
+      - app:customer-api
+
+  - name: openssl-cve-hits-vulnerable-apps-and-skips-patched-orders-api
+    failed_node_keys:
+      - dep:crates.io:openssl@3.0.12
+    environment: prod
+    expected_impacts:
+      app:billing-api: total_outage
+      app:customer-api: total_outage
+      data:report:finance:prod:daily-revenue-summary: total_outage
+    expected_absent:
+      - app:orders-api
+      - deployment:billing-dev
+      - processing:notification:finance:prod:pagerduty-finops
+    expected_activated_handlers:
+      - processing:notification:finance:prod:pagerduty-finops
+
+environment_coupling:
+  - name: dev-and-prod-share-global-waf-sftp-and-have-accidental-prod-to-dev-fw-leak
+    environments:
+      - dev
+      - prod
+    include_software: false
+    expected_isolated: false
+    expected_shared_dependencies:
+      - infra:waf:cloudflare-global
+      - infra:region:eu-west-1
+      - infra:cloud_provider:aws
+      - data:sftp_server:default:default:partner-sftp
+    expected_excluded_shared_dependencies:
+      - dep:crates.io:axum@0.8.9
+    expected_boundary_crossings:
+      - source_environment: prod
+        target_environment: dev
+        target_key: infra:firewall:dev:egress-fw
+        crossing_type: direct
+
+spof_risks:
+  - name: prod-spof-ranking-identifies-global-waf-and-airflow-scheduler
+    environment: prod
+    expected_top_spofs:
+      - infra:waf:cloudflare-global
+      - event:scheduler:default:prod:airflow-prod
+
+lineage:
+  - name: revenue-summary-provenance-traces-across-all-six-layers
+    node_key: data:report:finance:prod:daily-revenue-summary
+    direction: dependencies
+    expected_dependencies:
+      - dep:crates.io:openssl@3.0.12
+      - dep:crates.io:tokio@1.54.1
+      - event:scheduler:default:prod:airflow-prod
+      - data:sftp_server:default:default:partner-sftp
+      - infra:firewall:dev:egress-fw
+      - infra:waf:cloudflare-global

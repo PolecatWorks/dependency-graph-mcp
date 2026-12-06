@@ -1,0 +1,329 @@
+scenario:
+  name: acme-finops
+  description: >-
+    Multi-AZ production billing, customer, and orders platform with an independent
+    dev environment, shared global edge infrastructure, crate version fragmentation,
+    and a nightly enterprise FinOps data/API-enrichment/event reconciliation pipeline
+    (including one deliberate prod-to-dev misconfiguration for isolation auditing).
+
+applications:
+  - name: billing-api
+    version: 2.4.0
+    dependencies:
+      - name: axum
+        version: 0.8.9
+      - name: sqlx
+        version: 0.8.6
+      - name: openssl
+        version: 3.0.12
+  - name: customer-api
+    version: 1.9.0
+    dependencies:
+      - name: axum
+        version: 0.8.9
+      - name: openssl
+        version: 3.0.12
+  - name: orders-api
+    version: 3.1.0
+    dependencies:
+      - name: axum
+        version: 0.8.9
+      - name: openssl
+        version: 3.0.14
+
+transitive_dependencies:
+  - dependency:
+      name: axum
+      version: 0.8.9
+    requires:
+      - name: tower
+        version: 0.5.3
+      - name: tokio
+        version: 1.54.1
+
+infrastructure:
+  shared:
+    - node_kind: cloud_provider
+      name: aws
+    - node_kind: region
+      name: eu-west-1
+    - node_kind: waf
+      name: cloudflare-global
+    - node_kind: dns
+      name: route53-global
+
+  environments:
+    prod:
+      - node_kind: zone
+        name: eu-west-1a
+      - node_kind: zone
+        name: eu-west-1b
+      - node_kind: cluster
+        name: k8s-eu-a
+      - node_kind: cluster
+        name: k8s-eu-b
+      - node_kind: firewall
+        name: egress-fw
+      - node_kind: load_balancer
+        name: alb-public
+    dev:
+      - node_kind: zone
+        name: eu-west-1a
+      - node_kind: cluster
+        name: k8s-dev
+      - node_kind: firewall
+        name: egress-fw
+
+  links:
+    - source: infra:zone:prod:eu-west-1a
+      relation: PART_OF
+      target: infra:region:eu-west-1
+    - source: infra:zone:prod:eu-west-1b
+      relation: PART_OF
+      target: infra:region:eu-west-1
+    - source: infra:region:eu-west-1
+      relation: PROVIDED_BY
+      target: infra:cloud_provider:aws
+    - source: infra:cluster:prod:k8s-eu-a
+      relation: LOCATED_IN
+      target: infra:zone:prod:eu-west-1a
+    - source: infra:cluster:prod:k8s-eu-b
+      relation: LOCATED_IN
+      target: infra:zone:prod:eu-west-1b
+    - source: infra:zone:dev:eu-west-1a
+      relation: PART_OF
+      target: infra:region:eu-west-1
+    - source: infra:cluster:dev:k8s-dev
+      relation: LOCATED_IN
+      target: infra:zone:dev:eu-west-1a
+
+deployments:
+  - name: billing-prod-a
+    app: billing-api@2.4.0
+    environment: prod
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-eu-a
+      - relation: EXPOSED_VIA
+        node_kind: load_balancer
+        name: alb-public
+      - relation: PROTECTED_BY
+        node_kind: waf
+        name: cloudflare-global
+        shared: true
+      - relation: RESOLVED_BY
+        node_kind: dns
+        name: route53-global
+        shared: true
+      - relation: ROUTES_THROUGH
+        node_kind: firewall
+        name: egress-fw
+  - name: billing-prod-b
+    app: billing-api@2.4.0
+    environment: prod
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-eu-b
+      - relation: EXPOSED_VIA
+        node_kind: load_balancer
+        name: alb-public
+      - relation: PROTECTED_BY
+        node_kind: waf
+        name: cloudflare-global
+        shared: true
+      - relation: RESOLVED_BY
+        node_kind: dns
+        name: route53-global
+        shared: true
+      - relation: ROUTES_THROUGH
+        node_kind: firewall
+        name: egress-fw
+  - name: customer-prod-a
+    app: customer-api@1.9.0
+    environment: prod
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-eu-a
+      - relation: PROTECTED_BY
+        node_kind: waf
+        name: cloudflare-global
+        shared: true
+  - name: orders-prod-a
+    app: orders-api@3.1.0
+    environment: prod
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-eu-b
+      - relation: PROTECTED_BY
+        node_kind: waf
+        name: cloudflare-global
+        shared: true
+  - name: billing-dev
+    app: billing-api@2.4.0
+    environment: dev
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-dev
+      - relation: PROTECTED_BY
+        node_kind: waf
+        name: cloudflare-global
+        shared: true
+      - relation: ROUTES_THROUGH
+        node_kind: firewall
+        name: egress-fw
+  - name: customer-dev
+    app: customer-api@1.9.0
+    environment: dev
+    links:
+      - relation: RUNS_ON
+        node_kind: cluster
+        name: k8s-dev
+
+data_pipelines:
+  - name: nightly-revenue-reconciliation
+    default_environment: prod
+    nodes:
+      - alias: sched
+        layer: event
+        node_kind: schedule
+        name: nightly-close
+        metadata:
+          cron: "0 2 * * *"
+      - alias: airflow
+        layer: event
+        node_kind: scheduler
+        name: airflow-prod
+      - alias: inv_tbl
+        layer: data
+        node_kind: table
+        name: invoices
+        domain: billing
+      - alias: bill_exp
+        layer: processing
+        node_kind: batch_export
+        name: billing-export
+        domain: billing
+        delivery_mode: batch
+      - alias: sftp_drop
+        layer: data
+        node_kind: file_drop
+        name: daily-invoices.csv
+        domain: billing
+      - alias: sftp_srv
+        layer: data
+        node_kind: sftp_server
+        name: partner-sftp
+        shared: true
+      - alias: enrich
+        layer: processing
+        node_kind: enrich
+        name: invoice-enrich
+        domain: billing
+        delivery_mode: streaming
+      - alias: cust_api
+        layer: data
+        node_kind: api_endpoint
+        name: customer-master-api
+        domain: crm
+      - alias: fx_pri
+        layer: data
+        node_kind: external_service
+        name: fx-rates-primary
+        domain: external
+      - alias: fx_sec
+        layer: data
+        node_kind: external_service
+        name: fx-rates-secondary
+        domain: external
+      - alias: fraud_api
+        layer: data
+        node_kind: external_service
+        name: fraud-score-api
+        domain: external
+      - alias: rev_rep
+        layer: data
+        node_kind: report
+        name: daily-revenue-summary
+        domain: finance
+      - alias: gl_post
+        layer: processing
+        node_kind: action
+        name: post-gl-journal
+        domain: finance
+      - alias: pager
+        layer: processing
+        node_kind: notification
+        name: pagerduty-finops
+        domain: finance
+      - alias: dev_exp
+        layer: processing
+        node_kind: batch_export
+        name: billing-export
+        domain: billing
+        environment: dev
+    links:
+      - source: sched
+        relation: HOSTED_ON
+        target: airflow
+      - source: sched
+        relation: TRIGGERS
+        target: bill_exp
+        trigger_condition: scheduled
+      - source: bill_exp
+        relation: READS
+        target: inv_tbl
+      - source: bill_exp
+        relation: WRITES
+        target: sftp_drop
+      - source: sftp_drop
+        relation: STORED_IN
+        target: sftp_srv
+      - source: dev_exp
+        relation: STORED_IN
+        target: sftp_srv
+      - source: enrich
+        relation: READS
+        target: sftp_drop
+        criticality: required
+      - source: enrich
+        relation: CALLS
+        target: cust_api
+        criticality: required
+      - source: cust_api
+        relation: EXECUTED_BY
+        target: deployment:customer-prod-a
+      - source: enrich
+        relation: CALLS
+        target: fx_pri
+        criticality: redundant
+        redundancy: active-active
+        redundancy_group: fx-rates
+      - source: enrich
+        relation: CALLS
+        target: fx_sec
+        criticality: redundant
+        redundancy: active-active
+        redundancy_group: fx-rates
+      - source: enrich
+        relation: CALLS
+        target: fraud_api
+        criticality: optional
+      - source: enrich
+        relation: WRITES
+        target: rev_rep
+      - source: enrich
+        relation: TRIGGERS
+        target: gl_post
+        trigger_condition: on_success
+      - source: enrich
+        relation: TRIGGERS
+        target: pager
+        trigger_condition: on_failure
+      - source: fx_pri
+        relation: ROUTES_THROUGH
+        target: infra:firewall:dev:egress-fw

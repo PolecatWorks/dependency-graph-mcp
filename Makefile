@@ -1,9 +1,14 @@
 .PHONY: help all dev watch dg-be-watch dg-be-dev dg-be-migrate dg-be-test dg-be-docker dg-be-docker-run \
         migrate test test-robot robot-test docker build-docker docker-run helm-lint \
-        garden-up garden-test garden-down kill-ports
+        garden-up garden-test garden-down kill-ports \
+        scenario-seed scenario-export scenario-prompts scenario-check scenario-check-behavioral
 
 CONFIG_FILE ?= dependency-graph-container/config.yaml
 DATABASE_URL ?= postgres://postgres:mysecretpassword@localhost:5432/dependency_graph
+API_BASE_URL ?= http://127.0.0.1:8080/api/dependency-graph/v1
+SCENARIO_FILE ?= examples/acme-finops/environment.yaml
+ASSERTIONS_FILE ?= examples/acme-finops/assertions.yaml
+PROMPTS_OUTPUT ?= examples/acme-finops/PROMPTS.md
 
 BACKEND_PORT ?= 8080
 BACKEND_HEALTH_PORT ?= 8079
@@ -30,6 +35,11 @@ help:
 	@echo "  test-robot               - Run Robot Framework integration tests"
 	@echo "  robot-test               - Alias for test-robot"
 	@echo "  helm-lint                - Lint Helm chart"
+	@echo "  scenario-seed            - Import reference scenario YAML into running server (--replace)"
+	@echo "  scenario-export          - Export live graph canonical snapshot as YAML"
+	@echo "  scenario-prompts         - Generate multi-turn LLM Markdown prompt pack from scenario YAML"
+	@echo "  scenario-check           - Run Layer 1 structural diff + Layer 2 behavioral assertions"
+	@echo "  scenario-check-behavioral- Run Layer 2 behavioral assertions only (ideal for LLM evaluation)"
 	@echo "  garden-up                - Deploy environment via Garden"
 	@echo "  garden-test              - Run Garden integration tests"
 	@echo "  garden-down              - Tear down Garden environment"
@@ -91,3 +101,18 @@ garden-test:
 
 garden-down:
 	garden cleanup env --env local
+
+scenario-seed:
+	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario import --url $(API_BASE_URL) --file $(SCENARIO_FILE) --replace
+
+scenario-export:
+	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario export --url $(API_BASE_URL) --format yaml
+
+scenario-prompts:
+	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario generate-prompts --scenario $(SCENARIO_FILE) --assertions $(ASSERTIONS_FILE) --output $(PROMPTS_OUTPUT)
+
+scenario-check:
+	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario check --url $(API_BASE_URL) --scenario $(SCENARIO_FILE) --assertions $(ASSERTIONS_FILE)
+
+scenario-check-behavioral:
+	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario check --url $(API_BASE_URL) --scenario $(SCENARIO_FILE) --assertions $(ASSERTIONS_FILE) --behavioral-only

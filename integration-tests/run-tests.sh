@@ -14,6 +14,7 @@ kubectl cp "${SCRIPT_DIR}/requirements.txt" "${NAMESPACE}/${RUNNER_POD}:/tests/r
 kubectl cp "${SCRIPT_DIR}/lib" "${NAMESPACE}/${RUNNER_POD}:/tests/lib"
 kubectl cp "${SCRIPT_DIR}/fixtures" "${NAMESPACE}/${RUNNER_POD}:/tests/fixtures"
 kubectl cp "${SCRIPT_DIR}/tests" "${NAMESPACE}/${RUNNER_POD}:/tests/tests"
+kubectl cp "${SCRIPT_DIR}/../examples" "${NAMESPACE}/${RUNNER_POD}:/tests/examples"
 
 kubectl exec -n "${NAMESPACE}" "${RUNNER_POD}" -- bash -lc "
   pip install --quiet -r /tests/requirements.txt &&

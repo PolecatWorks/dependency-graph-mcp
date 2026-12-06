@@ -21,7 +21,7 @@ pub struct AnalyzeEnvironmentCouplingRequest {
     pub max_depth: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EnvironmentProvenance {
     pub environment: String,
     pub root_key: String,
@@ -29,7 +29,7 @@ pub struct EnvironmentProvenance {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CrossEnvironmentSharedDependency {
     pub canonical_key: String,
     pub layer: String,
@@ -41,7 +41,7 @@ pub struct CrossEnvironmentSharedDependency {
     pub environment_provenance: Vec<EnvironmentProvenance>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct EnvironmentBoundaryCrossing {
     pub source_environment: String,
     pub source_key: String,
@@ -54,7 +54,7 @@ pub struct EnvironmentBoundaryCrossing {
     pub path: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AnalyzeEnvironmentCouplingResult {
     pub environments_evaluated: Vec<String>,
     pub shared_dependencies: Vec<CrossEnvironmentSharedDependency>,

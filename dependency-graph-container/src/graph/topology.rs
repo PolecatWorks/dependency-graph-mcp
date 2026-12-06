@@ -39,7 +39,7 @@ pub const TOPOLOGY_RELATIONS: &[&str] = &[
     "USES",
 ];
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct InfraLinkInput {
     /// Relation from the deployment to the infrastructure component (e.g., RUNS_ON, EXPOSED_VIA, PROTECTED_BY, ROUTES_THROUGH, RESOLVED_BY, USES).
     pub relation: String,

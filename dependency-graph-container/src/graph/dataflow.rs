@@ -253,7 +253,7 @@ pub struct DataflowLinkResult {
     pub trigger_condition: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PipelineNodeSpec {
     /// Optional local alias referenced by `links` in the same pipeline registration call.
     pub alias: Option<String>,
@@ -262,12 +262,14 @@ pub struct PipelineNodeSpec {
     pub name: String,
     pub domain: Option<String>,
     pub environment: Option<String>,
+    /// When true, marks this node as shared across environments (`environment = None`), overriding `default_environment`.
+    pub shared: Option<bool>,
     pub operations: Option<Vec<String>>,
     pub delivery_mode: Option<DeliveryMode>,
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PipelineLinkSpec {
     /// Local alias from `nodes` OR an existing persisted canonical_key (e.g., deployment:..., infra:..., app_version:...).
     pub source: String,
@@ -321,7 +323,7 @@ pub struct DataflowDeleteResult {
     pub forced: bool,
 }
 
-fn build_node_metadata(
+pub fn build_node_metadata(
     operations: Option<&[String]>,
     delivery_mode: Option<DeliveryMode>,
     metadata: Option<Value>,
@@ -492,9 +494,13 @@ pub async fn register_pipeline(
             Some(d) => Some(normalize_ident(d, "domain")?),
             None => default_domain.clone(),
         };
-        let env_norm = match node.environment.as_deref() {
-            Some(e) => Some(normalize_ident(e, "environment")?),
-            None => default_env.clone(),
+        let env_norm = if node.shared == Some(true) {
+            None
+        } else {
+            match node.environment.as_deref() {
+                Some(e) => Some(normalize_ident(e, "environment")?),
+                None => default_env.clone(),
+            }
         };
         let name_norm = normalize_ident(&node.name, "name")?;
         let canonical = dataflow_key(
@@ -762,6 +768,7 @@ mod tests {
             name: name.to_string(),
             domain: domain.map(ToString::to_string),
             environment: Some("prod".to_string()),
+            shared: None,
             operations: None,
             delivery_mode: None,
             metadata: None,

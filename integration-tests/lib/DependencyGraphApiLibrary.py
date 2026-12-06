@@ -144,3 +144,40 @@ class DependencyGraphApiLibrary:
         )
         assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
         return resp.json()
+
+    def snapshot_import(self, body, content_type="application/yaml", replace=False):
+        resp = requests.post(
+            f"{self.base_url}{self.api_prefix}/snapshot/import",
+            params={"replace": str(bool(replace)).lower()},
+            data=body.encode("utf-8") if isinstance(body, str) else body,
+            headers={"Content-Type": content_type, "Accept": "application/json"},
+            timeout=15,
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()
+
+    def snapshot_export(self, fmt="yaml", environment=None, layer=None, domain=None):
+        params = {"format": fmt}
+        if environment:
+            params["environment"] = environment
+        if layer:
+            params["layer"] = layer
+        if domain:
+            params["domain"] = domain
+        resp = requests.get(
+            f"{self.base_url}{self.api_prefix}/snapshot",
+            params=params,
+            timeout=15,
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp
+
+    def snapshot_diff(self, body, content_type="application/yaml"):
+        resp = requests.post(
+            f"{self.base_url}{self.api_prefix}/snapshot/diff",
+            data=body.encode("utf-8") if isinstance(body, str) else body,
+            headers={"Content-Type": content_type, "Accept": "application/json"},
+            timeout=15,
+        )
+        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+        return resp.json()
