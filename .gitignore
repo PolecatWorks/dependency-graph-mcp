@@ -7,3 +7,5 @@ __pycache__/
 *.pyc
 robot-results/
 *.log
+ui/node_modules/
+ui/dist/

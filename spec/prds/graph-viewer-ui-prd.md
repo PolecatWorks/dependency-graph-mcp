@@ -1,9 +1,9 @@
 # PRD: Standalone Interactive Graph Viewer UI
 
-- **Status**: `draft`
+- **Status**: `active`
 - **Owner**: `PolecatWorks`
 - **Last Updated**: `2026-12-07`
-- **Related Specs**: `[12-graph-viewer-ui-spec.md](../specs/12-graph-viewer-ui-spec.md)` (pending)
+- **Related Specs**: [12-graph-viewer-ui-spec.md](../specs/12-graph-viewer-ui-spec.md)
 - **Canonical Contracts**: [Reference Production Scenarios, Structured Snapshot I/O & Validation](./scenario-snapshot-and-validation-prd.md)
 
 > [!NOTE]

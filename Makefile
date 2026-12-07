@@ -2,7 +2,8 @@
         db-up db-down compose-db-up compose-db-down compose-db-clean \
         migrate test test-robot robot-test docker build-docker docker-run helm-lint \
         garden-up garden-test garden-down kill-ports \
-        scenario-seed scenario-export scenario-prompts scenario-check scenario-check-behavioral
+        scenario-seed scenario-export scenario-prompts scenario-check scenario-check-behavioral \
+        ui-install ui ui-dev ui-build ui-preview ui-test
 
 CONFIG_FILE ?= dependency-graph-container/config.yaml
 DATABASE_URL ?= postgres://postgres:mysecretpassword@localhost:5432/dependency_graph
@@ -13,6 +14,7 @@ PROMPTS_OUTPUT ?= examples/acme-finops/PROMPTS.md
 
 BACKEND_PORT ?= 8080
 BACKEND_HEALTH_PORT ?= 8079
+UI_API_TARGET ?= http://127.0.0.1:$(BACKEND_PORT)
 ROBOT_REPORT_DIR ?= integration-tests/reports
 
 all: build-docker
@@ -49,6 +51,12 @@ help:
 	@echo "  garden-up                - Deploy environment via Garden"
 	@echo "  garden-test              - Run Garden integration tests"
 	@echo "  garden-down              - Tear down Garden environment"
+	@echo "  ui-install               - Install standalone Graph Viewer UI dependencies"
+	@echo "  ui                       - Run standalone Graph Viewer UI dev server with API proxy (alias for ui-dev)"
+	@echo "  ui-dev                   - Run standalone Graph Viewer UI dev server with API proxy"
+	@echo "  ui-build                 - Build static production bundle for Graph Viewer UI"
+	@echo "  ui-preview               - Build and serve static Graph Viewer UI locally with API proxy"
+	@echo "  ui-test                  - Run Graph Viewer UI unit tests and TypeScript check"
 
 kill-ports:
 	@echo "Killing processes on ports $(BACKEND_PORT) and $(BACKEND_HEALTH_PORT)..."
@@ -135,3 +143,20 @@ scenario-check:
 
 scenario-check-behavioral:
 	cargo run --manifest-path dependency-graph-container/Cargo.toml -- scenario check --url $(API_BASE_URL) --scenario $(SCENARIO_FILE) --assertions $(ASSERTIONS_FILE) --behavioral-only
+
+ui-install:
+	cd ui && npm install
+
+ui: ui-dev
+ui-dev:
+	cd ui && API_TARGET=$(UI_API_TARGET) npm run dev
+
+ui-build:
+	cd ui && npm run build
+
+ui-preview:
+	cd ui && npm run build && API_TARGET=$(UI_API_TARGET) npm run preview
+
+ui-test:
+	cd ui && npm test
+
