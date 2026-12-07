@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
+      ui: ${{ steps.filter.outputs.ui }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -19,6 +20,10 @@ jobs:
           filters: |
             backend:
               - 'dependency-graph-container/**'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+            ui:
+              - 'ui/**'
               - 'Makefile'
               - '.github/workflows/ci.yml'
 
@@ -68,3 +73,33 @@ jobs:
           VERSION_OUT=$(./dependency-graph-container/target/debug/app version)
           echo "App version output: ${VERSION_OUT}"
           test -n "${VERSION_OUT}"
+
+  ui-test:
+    name: Build & Test UI
+    needs: detect-changes
+    if: needs.detect-changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI Dependencies
+        run: npm ci
+
+      - name: Run UI Unit Tests & Type Check
+        run: npm test
+
+      - name: Build UI Production Bundle
+        run: npm run build
+
+      - name: Verify Production Bundle Output
+        run: test -f dist/index.html
