@@ -1,4 +1,5 @@
 .PHONY: help all dev watch dg-be-watch dg-be-dev dg-be-migrate dg-be-test dg-be-docker dg-be-docker-run \
+        db-up db-down compose-db-up compose-db-down compose-db-clean \
         migrate test test-robot robot-test docker build-docker docker-run helm-lint \
         garden-up garden-test garden-down kill-ports \
         scenario-seed scenario-export scenario-prompts scenario-check scenario-check-behavioral
@@ -23,6 +24,11 @@ help:
 	@echo "  dg-be-dev                - Run Rust backend dev server with port cleanup"
 	@echo "  watch                    - Run Rust backend with cargo watch (alias for dg-be-watch)"
 	@echo "  dg-be-watch              - Run Rust backend with cargo watch auto-recompilation"
+	@echo "  db-up                    - Alias for compose-db-up (Start Postgres via Docker Compose)"
+	@echo "  db-down                  - Alias for compose-db-down (Stop Postgres)"
+	@echo "  compose-db-up            - Start Postgres container via docker-compose/postgres.yaml"
+	@echo "  compose-db-down          - Stop Postgres container"
+	@echo "  compose-db-clean         - Stop Postgres container and remove volumes"
 	@echo "  migrate                  - Run database migrations (alias for dg-be-migrate)"
 	@echo "  dg-be-migrate            - Run database migrations against PostgreSQL"
 	@echo "  test                     - Run backend unit tests via cargo test (alias for dg-be-test)"
@@ -58,6 +64,19 @@ dg-be-watch:
 	-@lsof -t -i:$(BACKEND_PORT) | xargs -r kill -9 2>/dev/null || true
 	-@lsof -t -i:$(BACKEND_HEALTH_PORT) | xargs -r kill -9 2>/dev/null || true
 	cd dependency-graph-container && DEPGRAPH_BE__LOGGING__LEVEL=debug cargo watch -w src -w config.yaml -x "run -- serve -c config.yaml"
+
+compose-db-up:
+	docker compose -f docker-compose/postgres.yaml up -d --wait
+
+compose-db-down:
+	docker compose -f docker-compose/postgres.yaml down
+
+compose-db-clean:
+	docker compose -f docker-compose/postgres.yaml down -v
+
+db-up: compose-db-up
+
+db-down: compose-db-down
 
 migrate: dg-be-migrate
 dg-be-migrate:

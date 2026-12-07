@@ -280,6 +280,10 @@ All developer workflows are standardized through the root `Makefile` (run `make 
 ### 1. Database Setup & Migrations
 
 ```bash
+# Start local PostgreSQL container via Docker Compose
+make db-up
+
+# Create database (if needed) and run SQLx migrations
 make migrate
 ```
 
