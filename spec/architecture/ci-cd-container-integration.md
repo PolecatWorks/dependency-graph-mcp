@@ -19,7 +19,7 @@ flowchart TD
     end
 
     subgraph PRValidation["Fast PR Validation (.github/workflows/)"]
-        CI["ci.yml\n(dorny/paths-filter -> cargo check & test + helm lint)"]
+        CI["ci.yml\n(dorny/paths-filter -> Backend + UI Build & Test)"]
         HelmPR["helm-ci-pr.yaml\n(helm lint charts/dependency-graph-mcp)"]
         SkipMQ["skip-merge-queue.yml\n(Fast status stubs on merge_group)"]
     end
@@ -101,13 +101,19 @@ charts/dependency-graph-mcp/
 
 ### 3. Pull Request CI (`ci.yml`) & Merge Queue Stubs (`skip-merge-queue.yml`)
 - **`.github/workflows/ci.yml` (`on: pull_request`)**:
-  - Uses `dorny/paths-filter@v3` with `backend` (`dependency-graph-container/**`, `Makefile`, `.github/workflows/ci.yml`) filter.
-  - **`Build & Test Backend`**: Spins up a `postgres:16` service container with `pg_isready` health checks, configures `dtolnay/rust-toolchain@stable` and `Swatinem/rust-cache@v2`, and executes:
+  - Uses `dorny/paths-filter@v3` with two parallel path filters:
+    - `backend` (`dependency-graph-container/**`, `Makefile`, `.github/workflows/ci.yml`)
+    - `ui` (`ui/**`, `Makefile`, `.github/workflows/ci.yml`)
+  - **`Build & Test Backend`** (`backend-test`): Spins up a `postgres:16` service container with `pg_isready` health checks, configures `dtolnay/rust-toolchain@stable` and `Swatinem/rust-cache@v2`, and executes:
     1. `cargo check --manifest-path dependency-graph-container/Cargo.toml`
     2. `cargo test --manifest-path dependency-graph-container/Cargo.toml -- --test-threads=1`
     3. `cargo build --manifest-path dependency-graph-container/Cargo.toml`
     4. `./dependency-graph-container/target/debug/app version` (verifying the compiled binary runs and outputs its version via the `version` subcommand).
-- **`.github/workflows/skip-merge-queue.yml` (`on: merge_group`)** *(when merge queue is enabled)*: Emits fast passing status checks for PR-level checks already validated prior to entering the merge queue.
+  - **`Build & Test UI`** (`ui-test`): Configures `actions/setup-node@v4` (Node 22 with `cache: 'npm'` and `cache-dependency-path: ui/package-lock.json`) and executes in `ui/`:
+    1. `npm ci` (clean deterministic lockfile install)
+    2. `npm test` (`vitest run && npm run check` — unit tests + `svelte-check` TypeScript diagnostics)
+    3. `npm run build` (`vite build` — verifies static production bundle compiles cleanly)
+- **`.github/workflows/skip-merge-queue.yml` (`on: merge_group`)** *(when merge queue is enabled)*: Emits fast passing status checks for PR-level checks (`Build & Test Backend`, `Build & Test UI`, `Helm Chart Lint`) already validated prior to entering the merge queue.
 
 ### 4. Multi-Arch Docker Publish (`docker-publish.yml`) & Package Retention (`cleanup-dev-packages.yml`)
 - Computes `CONTENT_SHA` via `git log -1 --format=%H -- dependency-graph-container/ .github/workflows/docker-publish.yml`.

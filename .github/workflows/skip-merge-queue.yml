@@ -11,6 +11,12 @@ jobs:
     steps:
       - run: echo "Validated on PR prior to merge queue."
 
+  ui-test:
+    name: Build & Test UI
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Validated on PR prior to merge queue."
+
   helm-lint:
     name: Helm Chart Lint
     runs-on: ubuntu-latest

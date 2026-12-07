@@ -22,3 +22,4 @@ This directory contains the detailed technical specifications and Test-Driven De
 * [10. Node/Edge Inspection, Single-Edge Deletion & Independent Environment Isolation / Coupling Analysis](./10-node-edge-curation-and-environment-isolation-spec.md) - `complete`
 * [11. Reference Production Scenario, Structured Snapshot I/O, Prompt Pack Generator & Two-Layer Validator](./11-scenario-snapshot-io-and-validation-spec.md) - `complete`
 * [12. Standalone Interactive Graph Viewer UI (`ui/`)](./12-graph-viewer-ui-spec.md) - `complete`
+* [13. UI Pull Request CI Validation (`ci.yml` & `skip-merge-queue.yml`)](./13-ui-ci-pr-validation-spec.md) - `complete`
