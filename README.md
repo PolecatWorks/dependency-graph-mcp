@@ -169,11 +169,11 @@ curl -X POST http://localhost:8080/api/dependency-graph/v1/mcp \
   }'
 ```
 
-#### Connecting Local Agents (Gemini CLI & MCP Clients)
+#### Connecting Local Agents (Antigravity & MCP Clients)
 
 This repository includes preconfigured project-level MCP client configs pointing to the local server (`http://127.0.0.1:8080/api/dependency-graph/v1/mcp`):
 
-- **Gemini CLI**: [`.gemini/settings.json`](./.gemini/settings.json) (uses `httpUrl` for Streamable HTTP). Start the server with `make dev` or `make watch`, then run `gemini` in the repo root (verify with `gemini mcp list` or `/mcp`).
+- **Antigravity**: [`.agents/plugins/dg/mcp_config.json`](./.agents/plugins/dg/mcp_config.json) (uses `url` for Streamable HTTP, packaged as a workspace plugin with [`plugin.json`](./.agents/plugins/dg/plugin.json)). Start the server with `make dev` or `make watch`, then launch Antigravity in the repo root.
 - **Other MCP Clients (Claude Code, Cursor, etc.)**: [`.mcp.json`](./.mcp.json) (uses `type: "http"` and `url`).
 
 ### MCP Tools Catalog & Example Prompts
