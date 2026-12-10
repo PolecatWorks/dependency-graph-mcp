@@ -4,4 +4,6 @@ This directory stores exploratory technical evaluations, benchmarks, and trade-o
 
 ## Index of Research Documents
 
-*No research documents have been added yet.*
+| Document | Scope |
+| :--- | :--- |
+| [postgres-graph-plugins-vs-in-memory-rust.md](./postgres-graph-plugins-vs-in-memory-rust.md) | Evaluates PostgreSQL graph plugins (Apache AGE, pgRouting, native SQL/PGQ) against the current relational + in-memory Rust `GraphSnapshot` architecture, and sketches `petgraph` + snapshot-caching extensions for higher-complexity graph queries. |
