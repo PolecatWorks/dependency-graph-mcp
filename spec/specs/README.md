@@ -23,3 +23,5 @@ This directory contains the detailed technical specifications and Test-Driven De
 * [11. Reference Production Scenario, Structured Snapshot I/O, Prompt Pack Generator & Two-Layer Validator](./11-scenario-snapshot-io-and-validation-spec.md) - `complete`
 * [12. Standalone Interactive Graph Viewer UI (`ui/`)](./12-graph-viewer-ui-spec.md) - `complete`
 * [13. UI Pull Request CI Validation (`ci.yml` & `skip-merge-queue.yml`)](./13-ui-ci-pr-validation-spec.md) - `complete`
+* [14. Robot Framework Tag Filtering & Graph Viewer UI E2E Suite (`robotframework-browser`)](./14-robot-tag-filtering-and-ui-e2e-spec.md) - `draft`
+* [15. Opt-In Provider-Agnostic LLM MCP Evaluation Suite & Optional LLM-as-Judge](./15-robot-llm-mcp-eval-spec.md) - `draft`
