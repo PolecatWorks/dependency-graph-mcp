@@ -130,7 +130,7 @@ charts/dependency-graph-mcp/
 - **In-Cluster Robot Runner (`integration-tests/run-tests.sh`)**:
   - Installs pure-Python Robot dependencies (`robotframework`, `robotframework-requests`, `requests`) — avoiding packages requiring C/C++ compilers.
   - Resolves the `dependency-graph-mcp` Pod IP for direct HaMS `:8079` probe & metrics checks (`HAMS_BE_URL=http://$BE_POD_IP:8079`, `BE_BASE_URL=http://dependency-graph-mcp:80`).
-  - Copies suites and fixtures to the runner pod, runs all `.robot` tests, and retrieves HTML/XML reports.
+  - Copies suites and fixtures to the runner pod, runs deterministic CI-tagged `.robot` tests (`--include ci --exclude llm --exclude ui`; see [robot-testing-and-llm-eval.md](./robot-testing-and-llm-eval.md)), and retrieves HTML/XML reports.
 - **Authoritative Reporting & Teardown**:
   - Standardizes on `actions/upload-artifact@v6` / `actions/download-artifact@v6` with `continue-on-error: true` on self-hosted runner uploads.
   - Publishes HTML reports to the `gh-pages` branch (`pr/${PR_NUMBER}/log.html`) and posts an idempotent PR comment with the report link.

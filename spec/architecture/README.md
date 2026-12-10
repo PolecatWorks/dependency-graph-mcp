@@ -8,3 +8,4 @@ This directory holds cross-cutting technical architecture documents, backend cha
 | :--- | :--- |
 | [backend-foundations.md](./backend-foundations.md) | Rust backend chassis, `clap` derive CLI, fail-fast `AppConfig` (`DEPGRAPH_BE__`), `thiserror` domain error enums, HaMS health/metrics sidecar (`:8079`), PostgreSQL SQLx migrations, and `rmcp` HTTP JSON-RPC 2.0 MCP transport. |
 | [ci-cd-container-integration.md](./ci-cd-container-integration.md) | Multi-arch `cargo-chef` Docker publishing, Helm OCI packaging, Istio zero-rewrite `VirtualService` routing, and ephemeral Kubernetes Robot Framework integration pipelines via Garden. |
+| [robot-testing-and-llm-eval.md](./robot-testing-and-llm-eval.md) | Unified Robot Framework testing taxonomy (`api`/`ci`, `ui` via `robotframework-browser`, opt-in `llm` via provider-agnostic MCP client + optional `llm-judge`), tag filtering, and dependency isolation. |
