@@ -95,6 +95,9 @@ dg-be-migrate:
 	sqlx database create --database-url $(DATABASE_URL)
 	cd dependency-graph-container && sqlx migrate run --database-url $(DATABASE_URL)
 
+lint:
+	cd dependency-graph-container && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+
 test: dg-be-test
 dg-be-test:
 	cd dependency-graph-container && cargo test -- --test-threads=1

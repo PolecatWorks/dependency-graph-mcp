@@ -75,8 +75,8 @@ async fn run_scenario_command(action: ScenarioAction) -> Result<(), BootError> {
     match action {
         ScenarioAction::GeneratePrompts(args) => {
             let env_raw = std::fs::read_to_string(&args.scenario)?;
-            let doc: ScenarioDocument = serde_yaml::from_str(&env_raw)
-                .map_err(ScenarioError::from)?;
+            let doc: ScenarioDocument =
+                serde_yaml::from_str(&env_raw).map_err(ScenarioError::from)?;
             let assertions = match args.assertions {
                 Some(ref p) => {
                     let raw = std::fs::read_to_string(p)?;
@@ -217,25 +217,51 @@ async fn run_scenario_command(action: ScenarioAction) -> Result<(), BootError> {
                         diff.expected_edge_count
                     );
                     if !diff.missing_nodes.is_empty() {
-                        println!("  Missing nodes ({}): {:?}", diff.missing_nodes.len(), diff.missing_nodes);
+                        println!(
+                            "  Missing nodes ({}): {:?}",
+                            diff.missing_nodes.len(),
+                            diff.missing_nodes
+                        );
                     }
                     if !diff.extra_nodes.is_empty() {
-                        println!("  Extra nodes ({}): {:?}", diff.extra_nodes.len(), diff.extra_nodes);
+                        println!(
+                            "  Extra nodes ({}): {:?}",
+                            diff.extra_nodes.len(),
+                            diff.extra_nodes
+                        );
                     }
                     if !diff.node_attribute_mismatches.is_empty() {
-                        println!("  Node attribute mismatches: {:?}", diff.node_attribute_mismatches);
+                        println!(
+                            "  Node attribute mismatches: {:?}",
+                            diff.node_attribute_mismatches
+                        );
                     }
                     if !diff.missing_edges.is_empty() {
-                        println!("  Missing edges ({}): {:?}", diff.missing_edges.len(), diff.missing_edges);
+                        println!(
+                            "  Missing edges ({}): {:?}",
+                            diff.missing_edges.len(),
+                            diff.missing_edges
+                        );
                     }
                     if !diff.extra_edges.is_empty() {
-                        println!("  Extra edges ({}): {:?}", diff.extra_edges.len(), diff.extra_edges);
+                        println!(
+                            "  Extra edges ({}): {:?}",
+                            diff.extra_edges.len(),
+                            diff.extra_edges
+                        );
                     }
                     if !diff.reversed_edges.is_empty() {
-                        println!("  Reversed edges ({}): {:?}", diff.reversed_edges.len(), diff.reversed_edges);
+                        println!(
+                            "  Reversed edges ({}): {:?}",
+                            diff.reversed_edges.len(),
+                            diff.reversed_edges
+                        );
                     }
                     if !diff.edge_attribute_mismatches.is_empty() {
-                        println!("  Edge attribute mismatches: {:?}", diff.edge_attribute_mismatches);
+                        println!(
+                            "  Edge attribute mismatches: {:?}",
+                            diff.edge_attribute_mismatches
+                        );
                     }
                 }
             }
@@ -246,8 +272,7 @@ async fn run_scenario_command(action: ScenarioAction) -> Result<(), BootError> {
             {
                 let assert_raw = std::fs::read_to_string(assert_path)?;
                 let assertions = ScenarioAssertionsFile::parse_yaml(&assert_raw)?;
-                let report =
-                    evaluate_assertions_over_http(&client, &args.url, &assertions).await?;
+                let report = evaluate_assertions_over_http(&client, &args.url, &assertions).await?;
                 if report.passed {
                     println!(
                         "[PASS] Layer 2 (Behavioral Assertions): {}/{} passed",

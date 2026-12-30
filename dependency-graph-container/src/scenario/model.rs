@@ -220,7 +220,8 @@ fn upsert_compiled_node(map: &mut BTreeMap<String, SnapshotNode>, node: Snapshot
         if existing.environment.is_none() {
             existing.environment = node.environment;
         }
-        if let (Some(dst), Some(src)) = (existing.metadata.as_object_mut(), node.metadata.as_object())
+        if let (Some(dst), Some(src)) =
+            (existing.metadata.as_object_mut(), node.metadata.as_object())
         {
             for (k, v) in src {
                 dst.insert(k.clone(), v.clone());
@@ -578,7 +579,8 @@ pub fn compile_scenario_to_canonical(
             );
 
             let redundancy = validate_redundancy(link.redundancy.as_deref())?;
-            let criticality = resolve_criticality(link.criticality.as_deref(), redundancy.as_deref())?;
+            let criticality =
+                resolve_criticality(link.criticality.as_deref(), redundancy.as_deref())?;
             let red_group = link
                 .redundancy_group
                 .as_deref()
@@ -715,9 +717,7 @@ pub fn compile_scenario_to_canonical(
                 }
                 alias_to_key.insert(trimmed.to_string(), canonical.clone());
             }
-            alias_to_key
-                .entry(canonical.clone())
-                .or_insert(canonical);
+            alias_to_key.entry(canonical.clone()).or_insert(canonical);
         }
 
         for link in &pipeline.links {
@@ -747,10 +747,8 @@ pub fn compile_scenario_to_canonical(
             }
 
             let redundancy = validate_redundancy(link.redundancy.as_deref())?;
-            let criticality = resolve_criticality(
-                link.criticality.map(|c| c.as_str()),
-                redundancy.as_deref(),
-            )?;
+            let criticality =
+                resolve_criticality(link.criticality.map(|c| c.as_str()), redundancy.as_deref())?;
             let trigger_cond = link.trigger_condition.map(|tc| tc.as_str().to_string());
             let red_group = link
                 .redundancy_group
@@ -884,8 +882,7 @@ pub(crate) mod tests {
     use std::path::PathBuf;
 
     pub(crate) fn acme_env_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../examples/acme-finops/environment.yaml")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/acme-finops/environment.yaml")
     }
 
     #[test]
@@ -896,7 +893,11 @@ pub(crate) mod tests {
         assert_eq!(mode, "scenario");
         assert_eq!(snap.format_version, SNAPSHOT_FORMAT_VERSION);
 
-        let keys: Vec<&str> = snap.nodes.iter().map(|n| n.canonical_key.as_str()).collect();
+        let keys: Vec<&str> = snap
+            .nodes
+            .iter()
+            .map(|n| n.canonical_key.as_str())
+            .collect();
         assert!(keys.contains(&"app:billing-api"));
         assert!(keys.contains(&"app_version:billing-api@2.4.0"));
         assert!(keys.contains(&"dep:crates.io:openssl@3.0.12"));

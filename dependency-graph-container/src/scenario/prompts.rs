@@ -99,7 +99,10 @@ pub fn generate_prompt_pack(
     let _ = writeln!(out);
 
     if !doc.infrastructure.shared.is_empty() {
-        let _ = writeln!(out, "### Shared / Global Infrastructure (`environment` omitted)");
+        let _ = writeln!(
+            out,
+            "### Shared / Global Infrastructure (`environment` omitted)"
+        );
         for node in &doc.infrastructure.shared {
             let _ = writeln!(out, "- `{}` named **`{}`**", node.node_kind, node.name);
         }
@@ -326,7 +329,10 @@ pub fn generate_prompt_pack(
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "```bash");
-    let _ = writeln!(out, "# Check both structural graph diff AND behavioral risk assertions:");
+    let _ = writeln!(
+        out,
+        "# Check both structural graph diff AND behavioral risk assertions:"
+    );
     let _ = writeln!(out, "make scenario-check");
     let _ = writeln!(out);
     let _ = writeln!(

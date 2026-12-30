@@ -133,10 +133,9 @@ impl DependencyGraphMcpServer {
              4. Cite exact provenance paths explaining why each application, report, stream, or triggered action is affected."
         );
         Ok(
-            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
-                .with_description(format!(
-                    "Blast-radius investigation workflow for '{failed_component}'."
-                )),
+            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]).with_description(
+                format!("Blast-radius investigation workflow for '{failed_component}'."),
+            ),
         )
     }
 
@@ -150,8 +149,8 @@ impl DependencyGraphMcpServer {
     ) -> Result<GetPromptResult, ErrorData> {
         let env_line = non_empty_opt(args.environment.as_deref()).unwrap_or("all");
         let domain_line = non_empty_opt(args.domain.as_deref()).unwrap_or("all");
-        let targets_line = non_empty_opt(args.targets.as_deref())
-            .unwrap_or("all registered applications/targets");
+        let targets_line =
+            non_empty_opt(args.targets.as_deref()).unwrap_or("all registered applications/targets");
         let text = format!(
             "Run a cross-layer common-mode failure and single-point-of-failure (SPOF) audit.\n\
              Environment: {env_line}\n\
@@ -215,8 +214,7 @@ impl DependencyGraphMcpServer {
             "app_name",
             &args.app_name,
         )?;
-        let app_version =
-            non_empty_opt(args.app_version.as_deref()).unwrap_or("<specify version>");
+        let app_version = non_empty_opt(args.app_version.as_deref()).unwrap_or("<specify version>");
         let environment = non_empty_opt(args.environment.as_deref()).unwrap_or("prod");
         let text = format!(
             "Register application `{app_name}` (version `{app_version}`) and its deployment topology in environment `{environment}`.\n\n\
@@ -227,10 +225,11 @@ impl DependencyGraphMcpServer {
              4. Verify the connected graph with `node_get`, `app_get_dependencies`, and `analyze_lineage` on `app:{app_name}`."
         );
         Ok(
-            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)])
-                .with_description(format!(
+            GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]).with_description(
+                format!(
                     "Application and deployment topology registration workflow for '{app_name}'."
-                )),
+                ),
+            ),
         )
     }
 }
@@ -328,12 +327,8 @@ mod tests {
         // Blank required argument also fails with INVALID_PARAMS (-32602)
         let mut blank_args = Map::new();
         blank_args.insert("failed_component".to_string(), json!("   "));
-        let ServerJsonRpcMessage::Error(blank) = get_prompt_msg(
-            &server,
-            "investigate_outage_blast_radius",
-            Some(blank_args),
-        )
-        .await
+        let ServerJsonRpcMessage::Error(blank) =
+            get_prompt_msg(&server, "investigate_outage_blast_radius", Some(blank_args)).await
         else {
             panic!("expected error for blank required prompt arg");
         };
@@ -342,12 +337,8 @@ mod tests {
         // Valid required argument renders cleanly
         let mut blast_args = Map::new();
         blast_args.insert("failed_component".to_string(), json!("sftp-partner-eu"));
-        let ServerJsonRpcMessage::Response(blast_resp) = get_prompt_msg(
-            &server,
-            "investigate_outage_blast_radius",
-            Some(blast_args),
-        )
-        .await
+        let ServerJsonRpcMessage::Response(blast_resp) =
+            get_prompt_msg(&server, "investigate_outage_blast_radius", Some(blast_args)).await
         else {
             panic!("expected prompt response");
         };

@@ -319,9 +319,8 @@ mod tests {
         let parsed = if bytes.is_empty() {
             Value::Null
         } else {
-            serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-                Value::String(String::from_utf8_lossy(&bytes).into_owned())
-            })
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
         };
         (status, parsed)
     }
@@ -392,8 +391,7 @@ mod tests {
         let app = test_router().await;
 
         // 1. initialize
-        let (status, body) =
-            post_mcp(&app, "/api/dependency-graph/v1/mcp", init_payload(1)).await;
+        let (status, body) = post_mcp(&app, "/api/dependency-graph/v1/mcp", init_payload(1)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(body["result"]["serverInfo"]["name"], "dependency-graph-mcp");
@@ -719,10 +717,7 @@ mod tests {
         assert_eq!(node_resp["result"]["isError"], false);
         let node_sc = &node_resp["result"]["structuredContent"];
         assert_eq!(node_sc["node"]["canonical_key"], "deployment:http-app-prod");
-        assert_eq!(
-            node_sc["outgoing_edges"][0]["redundancy_group"],
-            "edge-waf"
-        );
+        assert_eq!(node_sc["outgoing_edges"][0]["redundancy_group"], "edge-waf");
 
         // edge_get
         let (_, edge_resp) = post_mcp(

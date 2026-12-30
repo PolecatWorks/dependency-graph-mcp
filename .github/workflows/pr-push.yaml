@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    branches: [main]
+
+jobs:
+  backend-test:
+    uses: polecatworks/ci-workflows/.github/workflows/rust-pr-push.yml@main
+    with:
+      working_dir: dependency-graph-container
+      postgres_image: postgres:16
+
+  frontend-test:
+    uses: polecatworks/ci-workflows/.github/workflows/node-pr-push.yml@main
+    with:
+      working_dir: ui
+
+  helm-test:
+    uses: polecatworks/ci-workflows/.github/workflows/helm-pr-push.yml@main
+    with:
+      chart_path: charts/dependency-graph-mcp
