@@ -16,6 +16,7 @@ environments:
 providers:
   - name: kubernetes
     environments: [local, pr]
+    context: ${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}
     namespace: ${environment.namespace}
 
 ---
