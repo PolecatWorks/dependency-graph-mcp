@@ -67,6 +67,7 @@ kind: Build
 type: exec
 name: get-be-sha
 description: "Get content SHA for dependency-graph-container"
+buildAtSource: true
 spec:
   command:
     - sh
