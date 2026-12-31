@@ -292,8 +292,7 @@ pub async fn register_deployment(
             let redundancy = validate_redundancy(link.redundancy.as_deref())?;
             let criticality =
                 resolve_criticality(link.criticality.as_deref(), redundancy.as_deref())?;
-            let edge_meta =
-                merge_redundancy_group(link.metadata, link.redundancy_group.as_deref());
+            let edge_meta = merge_redundancy_group(link.metadata, link.redundancy_group.as_deref());
 
             let target_id: Uuid = sqlx::query_scalar(
                 "INSERT INTO graph_nodes (canonical_key, layer, node_kind, name, environment) \

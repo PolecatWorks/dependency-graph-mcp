@@ -271,8 +271,10 @@ pub async fn import_snapshot(
                 edge.target_key
             ))
         })?;
-        let meta =
-            merge_redundancy_group(Some(edge.metadata.clone()), edge.redundancy_group.as_deref());
+        let meta = merge_redundancy_group(
+            Some(edge.metadata.clone()),
+            edge.redundancy_group.as_deref(),
+        );
 
         sqlx::query(
             "INSERT INTO graph_edges (source_id, target_id, relation, criticality, redundancy, trigger_condition, dependency_scope, metadata) \
@@ -421,7 +423,9 @@ pub fn compute_structural_diff(
     for (&(src, rel, tgt), exp) in &exp_edges {
         match act_edges.get(&(src, rel, tgt)) {
             None => {
-                if act_edges.contains_key(&(tgt, rel, src)) && !exp_edges.contains_key(&(tgt, rel, src)) {
+                if act_edges.contains_key(&(tgt, rel, src))
+                    && !exp_edges.contains_key(&(tgt, rel, src))
+                {
                     reversed_edges.push(ReversedEdgeMismatch {
                         expected_source: src.to_string(),
                         relation: rel.to_string(),
@@ -480,7 +484,8 @@ pub fn compute_structural_diff(
     }
 
     for &(src, rel, tgt) in act_edges.keys() {
-        if !exp_edges.contains_key(&(src, rel, tgt)) && !reversed_actual_keys.contains(&(src, rel, tgt))
+        if !exp_edges.contains_key(&(src, rel, tgt))
+            && !reversed_actual_keys.contains(&(src, rel, tgt))
         {
             extra_edges.push(EdgeTriple {
                 source_key: src.to_string(),
@@ -555,7 +560,9 @@ mod tests {
         assert_eq!(res1.edges_upserted, res2.edges_upserted);
 
         // 4. Export canonical snapshot -> YAML -> re-import -> exact match
-        let exported = export_snapshot(&pool, &ExportQuery::default()).await.unwrap();
+        let exported = export_snapshot(&pool, &ExportQuery::default())
+            .await
+            .unwrap();
         let exported_yaml = serde_yaml::to_string(&exported).unwrap();
         let reimported = import_snapshot(
             &pool,
@@ -574,7 +581,9 @@ mod tests {
                 .await
                 .is_err()
         );
-        let still_intact = export_snapshot(&pool, &ExportQuery::default()).await.unwrap();
+        let still_intact = export_snapshot(&pool, &ExportQuery::default())
+            .await
+            .unwrap();
         assert_eq!(still_intact.nodes.len(), exported.nodes.len());
 
         // 6. Negative diff: delete one edge & reverse another edge -> diff catches both cleanly

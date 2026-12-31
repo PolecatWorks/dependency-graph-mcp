@@ -1,0 +1,36 @@
+name: Merge Branch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  detect-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      dependency-graph: ${{ steps.filter.outputs.dependency-graph }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            dependency-graph:
+              - 'dependency-graph-container/**'
+              - '.github/workflows/merge_branch.yaml'
+
+  dependency-graph:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.dependency-graph == 'true' || github.event_name == 'workflow_dispatch'
+    uses: polecatworks/ci-workflows/.github/workflows/docker-merge_branch.yaml@main
+    with:
+      component_dir: dependency-graph-container
+      image_name: ghcr.io/polecatworks/dependency-graph-mcp
+      deployment_name: dependency-graph-mcp
+      namespace: data-agent-dev
+    secrets: inherit

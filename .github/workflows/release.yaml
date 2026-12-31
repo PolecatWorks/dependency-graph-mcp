@@ -1,0 +1,24 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '*.*.*'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  dependency-graph:
+    uses: polecatworks/ci-workflows/.github/workflows/docker-release.yml@main
+    with:
+      component_dir: dependency-graph-container
+      image_name: ghcr.io/polecatworks/dependency-graph-mcp
+    secrets: inherit
+
+  helm:
+    uses: polecatworks/ci-workflows/.github/workflows/helm-release.yml@main
+    with:
+      chart_path: charts/dependency-graph-mcp
+    secrets: inherit

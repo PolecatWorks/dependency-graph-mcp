@@ -95,7 +95,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "app_register_dependencies",
         description = "Registers an application, version, and its versioned dependencies (default ecosystem crates.io; supports replace_existing or additive upsert).",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn app_register_dependencies_tool(
         &self,
@@ -109,7 +113,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "dependency_register_transitive",
         description = "Records dependencies of a crate or component itself to build multi-hop transitive dependency graphs.",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn dependency_register_transitive_tool(
         &self,
@@ -163,7 +171,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "app_delete",
         description = "Deletes a specific application version (or an entire application) and its outgoing dependency links.",
-        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn app_delete_tool(
         &self,
@@ -175,7 +187,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "deployment_register",
         description = "Registers a deployment instance for an (app_name, app_version) and optionally links it to infrastructure nodes in one call.",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn deployment_register_tool(
         &self,
@@ -187,7 +203,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "infra_upsert_node",
         description = "Idempotently creates or updates an infrastructure node (pod, host, cluster, zone, region, cloud_provider, network, waf, filter, firewall, load_balancer, dns, custom).",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn infra_upsert_node_tool(
         &self,
@@ -199,7 +219,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "topology_link",
         description = "Connects two topology nodes with a typed relation and optional criticality (required/optional/redundant) or redundancy (single/active-active/active-passive).",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn topology_link_tool(
         &self,
@@ -225,7 +249,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "infra_delete_node",
         description = "Deletes an infrastructure node (blocks with HasDependents if active dependents exist unless force=true).",
-        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn infra_delete_node_tool(
         &self,
@@ -289,7 +317,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "dataflow_upsert_node",
         description = "Idempotently creates or updates an enterprise data asset, hosting platform, callable API/external service, processing/enrichment/action step, schedule, event, or orchestrator node.",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn dataflow_upsert_node_tool(
         &self,
@@ -301,7 +333,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "dataflow_link",
         description = "Creates or updates a directed data-flow, API-enrichment (CALLS), trigger/event (TRIGGERS/EMITS), hosting (STORED_IN/STREAMED_VIA/HOSTED_ON), or cross-layer bridge (EXECUTED_BY/RUNS_ON/ROUTES_THROUGH) edge.",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn dataflow_link_tool(
         &self,
@@ -313,7 +349,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "dataflow_register_pipeline",
         description = "Transactionally upserts a complete multi-step enterprise data, API-enrichment, and event pipeline (plus bridges to existing app/deployment/infra canonical keys) in a single idempotent call.",
-        annotations(read_only_hint = false, idempotent_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn dataflow_register_pipeline_tool(
         &self,
@@ -339,7 +379,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "dataflow_delete_node",
         description = "Deletes an enterprise data, processing, or event node, blocking with HasDependents if polarity-normalized dependents exist unless force=true.",
-        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn dataflow_delete_node_tool(
         &self,
@@ -375,7 +419,11 @@ impl DependencyGraphMcpServer {
     #[tool(
         name = "edge_delete",
         description = "Deletes a single directed edge (source_key, relation, target_key) without deleting either endpoint node. Fails with EdgeNotFound if the edge does not exist.",
-        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn edge_delete_tool(
         &self,
@@ -564,7 +612,11 @@ mod tests {
             Some(true)
         );
 
-        let del = listed.tools.iter().find(|t| t.name == "app_delete").unwrap();
+        let del = listed
+            .tools
+            .iter()
+            .find(|t| t.name == "app_delete")
+            .unwrap();
         assert_eq!(
             del.annotations.as_ref().and_then(|a| a.destructive_hint),
             Some(true)
@@ -580,8 +632,12 @@ mod tests {
         let ServerJsonRpcMessage::Response(ok_msg) = test_oneshot_request(
             &server,
             ClientRequest::CallToolRequest(CallToolRequest::new(
-                CallToolRequestParams::new("hello")
-                    .with_arguments(json!({"name": "  Antigravity  "}).as_object().unwrap().clone()),
+                CallToolRequestParams::new("hello").with_arguments(
+                    json!({"name": "  Antigravity  "})
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                ),
             )),
         )
         .await

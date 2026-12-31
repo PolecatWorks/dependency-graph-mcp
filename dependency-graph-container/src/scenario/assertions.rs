@@ -602,8 +602,7 @@ pub(crate) mod tests {
     use std::path::PathBuf;
 
     pub(crate) fn acme_assertions_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../examples/acme-finops/assertions.yaml")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/acme-finops/assertions.yaml")
     }
 
     #[tokio::test]

@@ -7,7 +7,9 @@ use serde_json::Value;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeDirectionFilter {
     #[default]
@@ -449,7 +451,10 @@ mod tests {
             .iter()
             .find(|e| e.relation == "TRIGGERS")
             .unwrap();
-        assert_eq!(trigger_edge.trigger_condition.as_deref(), Some("on_failure"));
+        assert_eq!(
+            trigger_edge.trigger_condition.as_deref(),
+            Some("on_failure")
+        );
         assert_eq!(trigger_edge.dependency_polarity, "target_depends_on_source");
 
         // Direction & relation filter on node_get

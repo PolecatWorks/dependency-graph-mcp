@@ -18,6 +18,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY migrations ./migrations
 COPY config.yaml ./config.yaml
+RUN cargo test -- --test-threads=1 --skip db::tests --skip analysis:: --skip graph:: --skip mcp:: --skip routes:: --skip scenario::
 RUN cargo build --release --bin app
 RUN /app/target/release/app version
 
