@@ -63,17 +63,31 @@ spec:
           app: postgres-test
 
 ---
+kind: Build
+type: exec
+name: get-be-sha
+description: "Get content SHA for dependency-graph-container"
+spec:
+  command:
+    - sh
+    - -c
+    - |
+      SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/merge_group.yaml)
+      echo "{\"sha\": \"$SHA\"}"
+
+---
 kind: Deploy
 type: helm
 name: dependency-graph-mcp
 dependencies:
   - deploy.postgres-test
+  - build.get-be-sha
 spec:
   chart:
     path: ./charts/dependency-graph-mcp
   releaseName: dependency-graph-mcp
   values:
     image:
-      tag: ${var.image-tag}
+      tag: "sha-${actions.build.get-be-sha.outputs.sha}"
     config:
       databaseUrl: "postgres://postgres:mysecretpassword@postgres-test:5432/dependency_graph"
