@@ -4,8 +4,18 @@ name: dependency-graph-mcp
 defaultEnvironment: local
 
 variables:
-  pr-number: "0"
-  image-tag: "latest"
+  pr-number: ${local.env.PR_NUMBER || "local"}
+  kube-context: "${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}"
+  be-image: ${local.env.DG_MCP_BE_IMAGE || "ghcr.io/polecatworks/dependency-graph-mcp-be"}
+  be-tag: ${local.env.DG_MCP_BE_TAG || "main"}
+
+providers:
+  - name: kubernetes
+    context: "${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}"
+    namespace: ${environment.namespace}
+    environments:
+      - pr
+      - local
 
 environments:
   - name: local
@@ -13,18 +23,20 @@ environments:
   - name: pr
     defaultNamespace: dependency-graph-mcp-pr-${var.pr-number}
 
-providers:
-  - name: kubernetes
-    environments: [local, pr]
-    context: "${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}"
-    namespace: ${environment.namespace}
-
 ---
 kind: Deploy
 type: kubernetes
 name: postgres-test
+description: "Ephemeral PostgreSQL database for integration tests & dev"
 spec:
   manifests:
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: postgres-test-init
+      data:
+        init.sql: |
+          CREATE EXTENSION IF NOT EXISTS vector;
     - apiVersion: apps/v1
       kind: Deployment
       metadata:
@@ -41,16 +53,24 @@ spec:
           spec:
             containers:
               - name: postgres
-                image: postgres:16-alpine
-                ports:
-                  - containerPort: 5432
+                image: pgvector/pgvector:pg18
                 env:
+                  - name: POSTGRES_DB
+                    value: agent_as_data
                   - name: POSTGRES_USER
                     value: postgres
                   - name: POSTGRES_PASSWORD
-                    value: mysecretpassword
-                  - name: POSTGRES_DB
-                    value: dependency_graph
+                    value: postgres
+                ports:
+                  - containerPort: 5432
+                    name: postgres
+                volumeMounts:
+                  - name: init-script
+                    mountPath: /docker-entrypoint-initdb.d
+            volumes:
+              - name: init-script
+                configMap:
+                  name: postgres-test-init
     - apiVersion: v1
       kind: Service
       metadata:
@@ -59,36 +79,60 @@ spec:
         ports:
           - port: 5432
             targetPort: 5432
+            name: postgres
         selector:
           app: postgres-test
+
+---
+kind: Deploy
+type: helm
+name: dependency-graph-mcp-be
+description: "Deploy dependency-graph-mcp Rust backend service"
+dependencies:
+  - deploy.postgres-test
+  - deploy.ghcr-external-secret
+  - build.get-be-sha
+source:
+  path: charts/agent-as-data
+include:
+  - "**/*"
+spec:
+  values:
+    image:
+      repository: "${local.env.DY_GRAPH_BE_IMAGE != null ? local.env.DY_GRAPH_BE_IMAGE : actions.build.get-be-sha.outputs.image}"
+      tag: "${local.env.DY_GRAPH_BE_TAG != null ? local.env.DY_GRAPH_BE_TAG : actions.build.get-be-sha.outputs.tag}"
+      pullPolicy: '${local.env.DY_GRAPH_BE_IMAGE != null ? "IfNotPresent" : "Always"}'
+    imagePullSecrets:
+      - name: ghcr-secret
+    config:
+      database:
+        url:
+          url: postgresql://postgres:postgres@postgres-test:5432/agent_as_data
 
 ---
 kind: Build
 type: exec
 name: get-be-sha
-description: "Get content SHA for dependency-graph-container"
+description: "Get git commit SHA and image repo for backend files"
 buildAtSource: true
 spec:
   command:
-    - sh
-    - -c
+    - "/bin/bash"
+    - "-c"
     - |
-      SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/merge_group.yaml)
-      echo "{\"sha\": \"$SHA\"}"
-
----
-kind: Deploy
-type: helm
-name: dependency-graph-mcp
-dependencies:
-  - deploy.postgres-test
-  - build.get-be-sha
-spec:
-  chart:
-    path: ./charts/dependency-graph-mcp
-  releaseName: dependency-graph-mcp
-  values:
-    image:
-      tag: "sha-${actions.build.get-be-sha.outputs.sha}"
-    config:
-      databaseUrl: "postgres://postgres:mysecretpassword@postgres-test:5432/dependency_graph"
+      BACKEND_SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/merge_group.yaml)
+      MAIN_SHA=$(git log -1 --format=%H origin/main -- dependency-graph-container/ .github/workflows/merge_group.yaml 2>/dev/null || echo "")
+      HAS_UNCOMMITTED=$(git status --porcelain -- dependency-graph-container/ .github/workflows/merge_group.yaml)
+      IMAGE="ghcr.io/polecatworks/agent-as-data-be"
+      if { [ -n "$HAS_UNCOMMITTED" ] || [ "$BACKEND_SHA" != "$MAIN_SHA" ]; } && [ -n "$BACKEND_SHA" ] && docker manifest inspect "$IMAGE:sha-$BACKEND_SHA" >/dev/null 2>&1; then
+        TAG="sha-$BACKEND_SHA"
+      else
+        TAG="main"
+      fi
+      if [ -n "$GARDEN_ACTION_OUTPUTS_JSON_PATH" ]; then
+        echo "{\"image\": \"$IMAGE\", \"tag\": \"$TAG\"}" > "$GARDEN_ACTION_OUTPUTS_JSON_PATH"
+      elif [ -n "$GARDEN_ACTION_JSON_OUTPUTS_PATH" ]; then
+        echo "{\"image\": \"$IMAGE\", \"tag\": \"$TAG\"}" > "$GARDEN_ACTION_JSON_OUTPUTS_PATH"
+      else
+        echo "Outputs path not defined by Garden, skipping writing outputs file"
+      fi
