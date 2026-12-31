@@ -1,17 +1,16 @@
-apiVersion: garden.io/v2
 kind: Project
+apiVersion: garden.io/v2
 name: dependency-graph-mcp
-defaultEnvironment: local
 
 variables:
   pr-number: ${local.env.PR_NUMBER || "local"}
   kube-context: "${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}"
-  be-image: ${local.env.DG_MCP_BE_IMAGE || "ghcr.io/polecatworks/dependency-graph-mcp-be"}
+  be-image: ${local.env.DG_MCP_BE_IMAGE || "ghcr.io/polecatworks/dependency-graph-mcp"}
   be-tag: ${local.env.DG_MCP_BE_TAG || "main"}
 
 providers:
   - name: kubernetes
-    context: "${local.env.GARDEN_KUBECONTEXT || (local.env.CI == 'true' ? 'local' : 'kubernetes-admin@kubernetes')}"
+    context: ${var.kube-context}
     namespace: ${environment.namespace}
     environments:
       - pr
@@ -22,6 +21,30 @@ environments:
     defaultNamespace: dependency-graph-mcp-${local.env.USER}
   - name: pr
     defaultNamespace: dependency-graph-mcp-pr-${var.pr-number}
+
+---
+kind: Deploy
+type: kubernetes
+name: ghcr-external-secret
+description: "Creates GHCR image pull secret directly from GHCR_TOKEN environment variable"
+spec:
+  manifests:
+    - apiVersion: v1
+      kind: Secret
+      metadata:
+        name: ghcr-secret
+      type: kubernetes.io/dockerconfigjson
+      stringData:
+        .dockerconfigjson: |
+          {
+            "auths": {
+              "ghcr.io": {
+                "username": "${local.env.GHCR_USER || 'bengreen'}",
+                "password": "${local.env.GHCR_TOKEN || ''}",
+                "auth": "${base64Encode((local.env.GHCR_USER || 'bengreen') + ':' + (local.env.GHCR_TOKEN || ''))}"
+              }
+            }
+          }
 
 ---
 kind: Deploy
@@ -86,14 +109,14 @@ spec:
 ---
 kind: Deploy
 type: helm
-name: dependency-graph-mcp-be
+name: dependency-graph-be
 description: "Deploy dependency-graph-mcp Rust backend service"
 dependencies:
   - deploy.postgres-test
   - deploy.ghcr-external-secret
   - build.get-be-sha
 source:
-  path: charts/agent-as-data
+  path: charts/dependency-graph-mcp
 include:
   - "**/*"
 spec:
@@ -123,8 +146,8 @@ spec:
       BACKEND_SHA=$(git log -1 --format=%H -- dependency-graph-container/ .github/workflows/merge_group.yaml)
       MAIN_SHA=$(git log -1 --format=%H origin/main -- dependency-graph-container/ .github/workflows/merge_group.yaml 2>/dev/null || echo "")
       HAS_UNCOMMITTED=$(git status --porcelain -- dependency-graph-container/ .github/workflows/merge_group.yaml)
-      IMAGE="ghcr.io/polecatworks/agent-as-data-be"
-      if { [ -n "$HAS_UNCOMMITTED" ] || [ "$BACKEND_SHA" != "$MAIN_SHA" ]; } && [ -n "$BACKEND_SHA" ] && docker manifest inspect "$IMAGE:sha-$BACKEND_SHA" >/dev/null 2>&1; then
+      IMAGE="ghcr.io/polecatworks/dependency-graph-mcp"
+      if [ -n "$BACKEND_SHA" ] && docker manifest inspect "$IMAGE:sha-$BACKEND_SHA" >/dev/null 2>&1; then
         TAG="sha-$BACKEND_SHA"
       else
         TAG="main"

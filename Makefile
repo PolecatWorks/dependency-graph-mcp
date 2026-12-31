@@ -16,6 +16,8 @@ BACKEND_PORT ?= 8080
 BACKEND_HEALTH_PORT ?= 8079
 UI_API_TARGET ?= http://127.0.0.1:$(BACKEND_PORT)
 ROBOT_REPORT_DIR ?= integration-tests/reports
+GHCR_USER ?= bengreen
+GHCR_TOKEN ?= $(shell gh auth token 2>/dev/null)
 
 all: build-docker
 
@@ -124,10 +126,13 @@ helm-lint:
 	helm lint charts/dependency-graph-mcp
 
 garden-up:
-	garden deploy --env local
+	@echo "Logging Helm into GHCR and running Garden deploy..."
+	@echo "$${GHCR_TOKEN:-$(GHCR_TOKEN)}" | helm registry login ghcr.io -u "$${GHCR_USER:-$(GHCR_USER)}" --password-stdin 2>/dev/null || true
+	GHCR_TOKEN="$${GHCR_TOKEN:-$(GHCR_TOKEN)}" GHCR_USER="$${GHCR_USER:-$(GHCR_USER)}" garden deploy --env local
 
-garden-test:
-	garden test --env local
+garden-test: garden-up
+	@echo "Running Garden tests..."
+	GHCR_TOKEN="$${GHCR_TOKEN:-$(GHCR_TOKEN)}" GHCR_USER="$${GHCR_USER:-$(GHCR_USER)}" garden test --env local
 
 garden-down:
 	garden cleanup env --env local
